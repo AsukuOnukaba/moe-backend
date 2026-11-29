@@ -52,7 +52,7 @@ export class ArtisansController {
   async uploadVerificationDocument(
     @Req() req: Request,
     @UploadedFile() file: Express.Multer.File,
-    @Body() body: { fileType?: string; type?: string },
+    @Body() body: { fileType?: string; type?: string; documentName?: string; documentKey?: string },
   ) {
     const user = req.user as AccessTokenPayload;
     if (!file) {
@@ -66,6 +66,7 @@ export class ArtisansController {
       user,
       fileType,
       cloudinaryUrl(file),
+      { documentName: body?.documentName, documentKey: body?.documentKey },
     );
   }
 

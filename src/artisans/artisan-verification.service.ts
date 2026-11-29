@@ -11,6 +11,8 @@ type DocRow = {
   id: number;
   artisanId: number;
   fileType: string;
+  documentName: string | null;
+  documentKey: string | null;
   fileUrl: string;
   status: string;
   notes: string | null;
@@ -40,6 +42,9 @@ export class ArtisanVerificationService {
       artisanId: row.artisanId,
       fileType: row.fileType,
       type: row.fileType,
+      documentName: row.documentName,
+      name: row.documentName,
+      documentKey: row.documentKey ?? row.fileType,
       /** Canonical URL for open/download */
       fileUrl,
       /** Alias used by some admin UIs */
@@ -62,6 +67,7 @@ export class ArtisanVerificationService {
     user: AccessTokenPayload,
     fileType: string,
     fileUrl: string,
+    options?: { documentName?: string; documentKey?: string },
   ) {
     const artisanId = this.requireArtisan(user);
     const type = fileType?.trim();
@@ -78,10 +84,36 @@ export class ArtisanVerificationService {
       });
     }
 
+    const documentName = options?.documentName?.trim() || null;
+    if (type.toLowerCase() === 'other' && !documentName) {
+      throw new BadRequestException({ message: 'documentName is required for Other documents', code: 'VALIDATION_ERROR' });
+    }
+    const documentKey = (options?.documentKey?.trim() ||
+      (documentName ? `other:${slug(documentName)}` : type.toLowerCase())).slice(0, 160);
+
+    // A logical document can only be replaced after rejection. Keep the
+    // rejected row as history and create the new current submission.
+    const existing = await this.prisma.artisanVerificationDocument.findFirst({
+      where: {
+        artisanId,
+        OR: [
+          { documentKey },
+          // Backward-compatible identity for records created before documentKey.
+          { documentKey: null, fileType: type },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (existing && existing.status !== 'rejected') {
+      throw new BadRequestException({ message: `This document is ${existing.status} and cannot be replaced`, code: 'DOCUMENT_REPLACEMENT_NOT_ALLOWED' });
+    }
+
     const row = await this.prisma.artisanVerificationDocument.create({
       data: {
         artisanId,
         fileType: type,
+        documentName,
+        documentKey,
         fileUrl: fileUrl.trim(),
         status: 'pending',
       },
@@ -180,6 +212,10 @@ export class ArtisanVerificationService {
 
     return this.toDto(updated);
   }
+}
+
+function slug(value: string): string {
+  return value.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 120) || 'document';
 }
 
 function normalizeDocumentStatus(

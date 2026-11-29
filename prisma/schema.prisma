@@ -914,6 +914,10 @@ model ArtisanVerificationDocument {
   artisanId Int
   artisan   ArtisanProfile @relation(fields: [artisanId], references: [userId], onDelete: Cascade)
   fileType  String
+  /// Optional human-readable name for Other documents.
+  documentName String?
+  /// Stable logical identity used to enforce replacement rules.
+  documentKey String?
   fileUrl   String
   status    String         @default("pending")
   notes     String?
@@ -921,6 +925,7 @@ model ArtisanVerificationDocument {
   updatedAt DateTime       @updatedAt
 
   @@index([artisanId])
+  @@index([artisanId, documentKey])
 }
 
 model UserPreference {

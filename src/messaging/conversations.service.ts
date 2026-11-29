@@ -694,10 +694,15 @@ export class ConversationsService {
   private async softDeleteConversations(ids: number[]) {
     if (ids.length === 0) return 0;
     const now = new Date();
-    await this.notifications.deleteMessageNotificationsForConversations(ids);
-    const result = await this.prisma.conversation.updateMany({
-      where: { id: { in: ids }, deletedAt: null },
-      data: { deletedAt: now },
+    const links = ids.map((id) => `/marketplace/messages/${id}`);
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.notification.deleteMany({
+        where: { type: 'message', link: { in: links } },
+      });
+      return tx.conversation.updateMany({
+        where: { id: { in: ids }, deletedAt: null },
+        data: { deletedAt: now },
+      });
     });
     return result.count;
   }
@@ -1059,7 +1064,13 @@ export class ConversationsService {
       });
     }
 
-    const deleted = await this.softDeleteConversations(parsed);
-    return { success: true, deleted };
+    const existing = await this.prisma.conversation.findMany({
+      where: { id: { in: parsed }, deletedAt: null },
+      select: { id: true },
+    });
+    const existingIds = new Set(existing.map((row) => row.id));
+    const skipped = parsed.filter((id) => !existingIds.has(id));
+    const deleted = await this.softDeleteConversations(existing.map((row) => row.id));
+    return { success: true, deleted, skipped };
   }
 }

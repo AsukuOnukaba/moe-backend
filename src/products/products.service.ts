@@ -185,6 +185,14 @@ export class ProductsService {
         { description: { contains: q, mode: 'insensitive' } },
         { materials: { contains: q, mode: 'insensitive' } },
         { tags: { contains: q, mode: 'insensitive' } },
+        // Step 1 product type is persisted on the sizing profile. Relation
+        // filtering keeps the structured value authoritative and avoids
+        // guessing from product titles or general categories.
+        {
+          sizeProfiles: {
+            some: { productType: { contains: q, mode: 'insensitive' } },
+          },
+        },
       ];
     }
 

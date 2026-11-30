@@ -1,6 +1,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service';
 import type { AccessTokenPayload } from '../auth/types/jwt-payload';
+import { activeProductWhere } from '../common/active-product';
 
 export type PerformanceQuery = {
   from?: string; to?: string; q?: string; sort?: string; dir?: 'asc' | 'desc';
@@ -44,7 +45,9 @@ export class PerformanceAnalyticsService {
 
   async adminProducts(q: PerformanceQuery) {
     const page = Math.max(1, Number(q.page ?? 1)); const pageSize = Math.min(100, Math.max(1, Number(q.pageSize ?? 20)));
-    const where: any = { ...(q.artisanId ? { providerId: q.artisanId } : {}), ...(q.category ? { category: q.category } : {}), ...(q.status ? { status: q.status } : {}) };
+    // Admin performance includes pending/rejected products for operational
+    // reporting, but never soft-deleted products.
+    const where: any = { ...activeProductWhere, ...(q.artisanId ? { providerId: q.artisanId } : {}), ...(q.category ? { category: q.category } : {}), ...(q.status ? { status: q.status } : {}) };
     if (q.q?.trim()) where.OR = [{ name: { contains: q.q.trim(), mode: 'insensitive' } }, { description: { contains: q.q.trim(), mode: 'insensitive' } }];
     const [rows, total] = await Promise.all([this.prisma.product.findMany({ where, orderBy: { updatedAt: q.dir === 'asc' ? 'asc' : 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, providerId: true, stockCount: true, reviewSchedule: true, imageUrl: true, provider: { select: { name: true } } } }), this.prisma.product.count({ where })]);
     const metrics = await this.productMetrics(rows.map((r) => r.id), q);
@@ -52,7 +55,7 @@ export class PerformanceAnalyticsService {
     return { summary: { productCount: total }, trend: [], data, pagination: { page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), totalItems: total } };
   }
 
-  async adminProduct(id: number, q: PerformanceQuery) { const product = await this.prisma.product.findUnique({ where: { id }, select: { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, stockCount: true, imageUrl: true, reviewSchedule: true, providerId: true, provider: { select: { name: true } } } }); if (!product) throw new NotFoundException('Product not found'); const metrics = await this.productMetrics([id], q); return { metrics: { ...product, artisanName: product.provider?.name ?? null, provider: undefined, ...metrics.get(id) }, trend: [] }; }
+  async adminProduct(id: number, q: PerformanceQuery) { const product = await this.prisma.product.findFirst({ where: { id, ...activeProductWhere }, select: { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, stockCount: true, imageUrl: true, reviewSchedule: true, providerId: true, provider: { select: { name: true } } } }); if (!product) throw new NotFoundException('Product not found'); const metrics = await this.productMetrics([id], q); return { metrics: { ...product, artisanName: product.provider?.name ?? null, provider: undefined, ...metrics.get(id) }, trend: [] }; }
 
   private async visibleForArtisans() { const rows = await this.prisma.artisanMetricVisibility.findMany(); return rows.filter((r) => r.enabled).map((r) => r.metric); }
   async artisanProducts(user: AccessTokenPayload, q: PerformanceQuery) {

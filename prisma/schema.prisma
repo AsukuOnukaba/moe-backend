@@ -172,6 +172,8 @@ model Product {
   name                         String
   description                  String?
   category                     String?
+  /// Structured Step 1 product type, independent of optional size profiles.
+  productType                  String?
   price                        Float?
   priceMin                     Float?
   priceMax                     Float?

@@ -35,6 +35,10 @@ export class CreateAdminProductDto {
   category?: string;
 
   @IsOptional()
+  @IsString()
+  productType?: string;
+
+  @IsOptional()
   @IsArray()
   @IsIn([...PRODUCT_AUDIENCES], { each: true })
   designedFor?: string[];

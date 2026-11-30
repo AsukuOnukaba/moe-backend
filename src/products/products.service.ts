@@ -182,6 +182,7 @@ export class ProductsService {
     if (q.length >= 2) {
       where.OR = [
         { name: { contains: q, mode: 'insensitive' } },
+        { productType: { contains: q, mode: 'insensitive' } },
         { description: { contains: q, mode: 'insensitive' } },
         { materials: { contains: q, mode: 'insensitive' } },
         { tags: { contains: q, mode: 'insensitive' } },

@@ -379,6 +379,7 @@ export class AdminService {
         name: dto.name.trim(),
         description: dto.description?.trim() ?? null,
         category,
+        productType: dto.productType?.trim() || null,
         designedFor,
         audienceClassificationStatus:
           designedFor.length > 0 ? 'classified' : 'unclassified',

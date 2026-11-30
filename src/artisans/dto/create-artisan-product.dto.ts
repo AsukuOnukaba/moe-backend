@@ -70,6 +70,10 @@ export class CreateArtisanProductDto {
   category?: string | null;
 
   @IsOptional()
+  @IsString()
+  productType?: string | null;
+
+  @IsOptional()
   @IsArray()
   @IsIn([...PRODUCT_AUDIENCES], { each: true })
   designedFor?: string[];

@@ -308,6 +308,7 @@ export class ArtisansService {
         currency: dto.currency ?? 'NGN',
         images: dto.images ?? [],
         category,
+        productType: dto.productType?.trim() || null,
         designedFor,
         audienceClassificationStatus:
           designedFor.length > 0 ? 'classified' : 'unclassified',
@@ -389,7 +390,7 @@ export class ArtisansService {
       dto.sizeProfiles !== undefined || hasStandardSizeVariation,
     );
 
-    const reviewFields = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category', 'variationTypes', 'sizeProfiles'];
+    const reviewFields = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category', 'productType', 'variationTypes', 'sizeProfiles'];
     const changedFields = reviewFields.filter((field) => (dto as any)[field] !== undefined);
     if (existing.status === 'approved' && changedFields.length > 0) {
       const pending = await this.prisma.productRevision.findFirst({ where: { productId, status: 'pending' } });
@@ -425,6 +426,9 @@ export class ArtisansService {
                 ? normalizeProductCategory(dto.category)
                 : null,
             }
+          : {}),
+        ...(dto.productType !== undefined
+          ? { productType: dto.productType?.trim() || null }
           : {}),
         ...(dto.designedFor !== undefined
           ? {

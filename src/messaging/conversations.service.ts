@@ -1070,7 +1070,8 @@ export class ConversationsService {
     });
     const existingIds = new Set(existing.map((row) => row.id));
     const skipped = parsed.filter((id) => !existingIds.has(id));
-    const deleted = await this.softDeleteConversations(existing.map((row) => row.id));
-    return { success: true, deleted, skipped };
+    const deletedIds = existing.map((row) => row.id);
+    const deleted = await this.softDeleteConversations(deletedIds);
+    return { success: true, deleted, deletedIds, skipped };
   }
 }

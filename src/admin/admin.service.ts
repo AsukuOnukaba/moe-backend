@@ -421,6 +421,7 @@ export class AdminService {
 
     const [conversations, contacts] = await Promise.all([
       this.prisma.conversation.findMany({
+        where: { deletedAt: null },
         include: {
           customer: { select: { id: true, name: true, email: true } },
           provider: { include: { user: { select: { name: true } } } },
@@ -429,7 +430,7 @@ export class AdminService {
         take: 500,
       }),
       this.prisma.contactMessage.findMany({
-        where: { source: 'contact_us' },
+        where: { source: 'contact_us', status: { not: 'archived' } },
         orderBy: { createdAt: 'desc' },
         take: 500,
       }),
@@ -497,6 +498,23 @@ export class AdminService {
         totalItems,
       },
     };
+  }
+
+  /** Archive a Contact Us submission without deleting its audit/history rows. */
+  async archiveContactMessage(id: number) {
+    if (!Number.isInteger(id) || id <= 0) {
+      throw new BadRequestException({ message: 'Invalid contact message id', code: 'VALIDATION_ERROR' });
+    }
+    const row = await this.prisma.contactMessage.findFirst({
+      where: { id, source: 'contact_us', status: { not: 'archived' } },
+      select: { id: true },
+    });
+    if (!row) throw new NotFoundException({ message: 'Contact message not found', code: 'RESOURCE_NOT_FOUND' });
+    await this.prisma.contactMessage.update({
+      where: { id: row.id },
+      data: { status: 'archived', isRead: true },
+    });
+    return { success: true, id: row.id };
   }
 
   listArtisanDocuments(artisanId: number) {

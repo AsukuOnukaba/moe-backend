@@ -64,6 +64,11 @@ export class AdminController {
     return this.admin.listMessages({ page, pageSize });
   }
 
+  @Delete('messages/contact/:id')
+  archiveContactMessage(@Param('id', ParseIntPipe) id: number) {
+    return this.admin.archiveContactMessage(id);
+  }
+
   @Post('artisans')
   createArtisan(@Body() dto: CreateAdminArtisanDto) {
     return this.admin.createArtisan(dto);

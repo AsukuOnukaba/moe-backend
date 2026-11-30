@@ -30,6 +30,7 @@ import { UpdateArtisanProfileDto } from './dto/update-artisan-profile.dto';
 import { CreateArtisanProductDto } from './dto/create-artisan-product.dto';
 import { UpdateArtisanProductDto } from './dto/update-artisan-product.dto';
 import { cloudinaryUrl, createMulterOptions } from '../upload/multer.config';
+import { ProductAvailabilityReviewService } from '../products/product-availability-review.service';
 
 @Controller('artisans')
 export class ArtisansController {
@@ -38,12 +39,23 @@ export class ArtisansController {
     private readonly reviews: ArtisanReviewsService,
     private readonly verification: ArtisanVerificationService,
     private readonly variations: ProductVariationsService,
+    private readonly availabilityReviews: ProductAvailabilityReviewService,
   ) {}
 
   @UseGuards(JwtAuthGuard)
   @Get('verification/documents')
   listMyVerificationDocuments(@Req() req: Request) {
     return this.verification.listMine(req.user as AccessTokenPayload);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('me/performance')
+  performance(@Req() req: Request) { return this.artisans.performance(req.user as AccessTokenPayload); }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('products/:id/availability-review')
+  confirmAvailabilityReview(@Req() req: Request, @Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.availabilityReviews.confirm(Number(id), req.user as AccessTokenPayload, body ?? {});
   }
 
   @UseGuards(JwtAuthGuard)

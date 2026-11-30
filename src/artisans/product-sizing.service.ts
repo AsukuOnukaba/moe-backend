@@ -77,6 +77,14 @@ export function validateSizeProfiles(
 export class ProductSizingService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async getGuide(productId: number) {
+    return this.prisma.productSizeProfile.findMany({
+      where: { productId },
+      orderBy: { audience: 'asc' },
+      include: { sizes: { orderBy: { position: 'asc' } }, fitChoices: { orderBy: { position: 'asc' } } },
+    });
+  }
+
   async replaceForProduct(productId: number, profiles: ProductSizeProfileInputDto[]) {
     await this.prisma.$transaction(async (tx) => {
       const keepProfileIds = profiles.map((profile) => profile.id).filter((id): id is string => !!id);

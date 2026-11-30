@@ -259,6 +259,25 @@ export class AdminController {
     );
   }
 
+  @Get('performance/products')
+  productPerformance(@Query() query: Record<string, string>) {
+    return this.admin.productPerformance({ page: Number(query.page ?? 1), pageSize: Number(query.pageSize ?? 20), artisanId: query.artisanId ? Number(query.artisanId) : undefined, category: query.category, status: query.status, sort: query.sort });
+  }
+
+  @Get('settings/artisan-metrics')
+  artisanMetricVisibility() { return this.admin.artisanMetricVisibility(); }
+
+  @Patch('settings/artisan-metrics')
+  updateArtisanMetricVisibility(@Body() body: Record<string, boolean>) { return this.admin.updateArtisanMetricVisibility(body); }
+
+  @Get('product-revisions')
+  listProductRevisions(@Query('productId') productId?: string) { return this.admin.listProductRevisions(productId ? Number(productId) : undefined); }
+
+  @Patch('product-revisions/:id')
+  decideProductRevision(@Req() req: Request, @Param('id', ParseIntPipe) id: number, @Body() body: { approved: boolean; reason?: string }) {
+    return this.admin.decideProductRevision(id, (req.user as AccessTokenPayload).sub, Boolean(body?.approved), body?.reason);
+  }
+
   @Get('users')
   listUsers(
     @Query('page') page?: string,

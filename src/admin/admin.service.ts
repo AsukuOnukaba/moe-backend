@@ -1351,6 +1351,52 @@ export class AdminService {
     };
   }
 
+  async productPerformance(query: { page?: number; pageSize?: number; artisanId?: number; category?: string; status?: string; sort?: string }) {
+    const page = Math.max(1, Number(query.page ?? 1));
+    const pageSize = Math.min(100, Math.max(1, Number(query.pageSize ?? 20)));
+    const where: any = { ...activeProductWhere };
+    if (query.artisanId) where.providerId = query.artisanId;
+    if (query.category) where.category = query.category;
+    if (query.status) where.status = query.status;
+    const [rows, total] = await Promise.all([
+      this.prisma.product.findMany({ where, orderBy: query.sort === 'oldest' ? { createdAt: 'asc' } : { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, price: true, stockCount: true, providerId: true, reviewSchedule: true, _count: { select: { reviews: true } } } }),
+      this.prisma.product.count({ where }),
+    ]);
+    const ids = rows.map((row) => row.id);
+    const orders = ids.length ? await this.prisma.order.groupBy({ by: ['productId', 'status'], where: { productId: { in: ids }, isTestOrder: false }, _count: { _all: true }, _sum: { price: true } }) : [];
+    const metrics = new Map<number, { totalOrders: number; completedOrders: number; cancelledOrders: number; revenue: number }>();
+    for (const order of orders) { const m = metrics.get(order.productId) ?? { totalOrders: 0, completedOrders: 0, cancelledOrders: 0, revenue: 0 }; m.totalOrders += order._count._all; if (['completed', 'delivered', 'customer_accepted'].includes(order.status)) { m.completedOrders += order._count._all; m.revenue += order._sum.price ?? 0; } if (['cancelled', 'rejected'].includes(order.status)) m.cancelledOrders += order._count._all; metrics.set(order.productId, m); }
+    return { data: rows.map((row) => ({ ...row, metrics: metrics.get(row.id) ?? { totalOrders: 0, completedOrders: 0, cancelledOrders: 0, revenue: 0 }, reviewSchedule: row.reviewSchedule ?? null })), pagination: { page, pageSize, totalItems: total, totalPages: Math.max(1, Math.ceil(total / pageSize)) } };
+  }
+
+  async artisanMetricVisibility() { return this.prisma.artisanMetricVisibility.findMany({ orderBy: { metric: 'asc' } }); }
+
+  async updateArtisanMetricVisibility(values: Record<string, boolean>) {
+    return this.prisma.$transaction(Object.entries(values).map(([metric, enabled]) => this.prisma.artisanMetricVisibility.upsert({ where: { metric }, create: { metric, enabled: Boolean(enabled) }, update: { enabled: Boolean(enabled) } })));
+  }
+
+  async listProductRevisions(productId?: number) {
+    return this.prisma.productRevision.findMany({ where: productId ? { productId } : { status: 'pending' }, orderBy: { submittedAt: 'desc' } });
+  }
+
+  async decideProductRevision(revisionId: number, adminId: number, approved: boolean, reason?: string) {
+    const revision = await this.prisma.productRevision.findUnique({ where: { id: revisionId } });
+    if (!revision || revision.status !== 'pending') throw new NotFoundException('Pending revision not found');
+    if (!approved) return this.prisma.productRevision.update({ where: { id: revisionId }, data: { status: 'rejected', reviewedAt: new Date(), reviewerId: adminId, rejectionReason: reason ?? null } });
+    const proposed = revision.proposedData as Record<string, unknown>;
+    const result = await this.prisma.$transaction(async (tx) => {
+      const allowed = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category'];
+      const data: any = {};
+      for (const key of allowed) if (proposed[key] !== undefined) data[key === 'priceMin' ? 'price' : key === 'priceMax' ? 'originalPrice' : key] = proposed[key];
+      const product = await tx.product.update({ where: { id: revision.productId }, data: { ...data, status: 'approved', rejectionReason: null } });
+      await tx.productRevision.update({ where: { id: revisionId }, data: { status: 'approved', reviewedAt: new Date(), reviewerId: adminId } });
+      return product;
+    });
+    if (Array.isArray(proposed.variationTypes)) await this.variations.replaceForProduct(revision.productId, proposed.variationTypes as any);
+    if (Array.isArray(proposed.sizeProfiles)) await this.sizing.replaceForProduct(revision.productId, proposed.sizeProfiles as any);
+    return result;
+  }
+
   listOrders(query: Record<string, unknown>) {
     return this.orders.adminList(query);
   }

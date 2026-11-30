@@ -168,27 +168,27 @@ model RefreshToken {
 }
 
 model Product {
-  id                    Int      @id @default(autoincrement())
-  name                  String
-  description           String?
-  category              String?
-  price                 Float?
-  priceMin              Float?
-  priceMax              Float?
-  originalPrice         Float?
-  currency              String   @default("NGN")
-  imageUrl              String?
-  images                String[]
-  materials             String?
-  tags                  String?
-  status                String   @default("pending")
-  rejectionReason       String?
-  customisationRequired Boolean  @default(false)
+  id                           Int       @id @default(autoincrement())
+  name                         String
+  description                  String?
+  category                     String?
+  price                        Float?
+  priceMin                     Float?
+  priceMax                     Float?
+  originalPrice                Float?
+  currency                     String    @default("NGN")
+  imageUrl                     String?
+  images                       String[]
+  materials                    String?
+  tags                         String?
+  status                       String    @default("pending")
+  rejectionReason              String?
+  customisationRequired        Boolean   @default(false)
   /// Structured storefront audiences. Existing products remain discoverable with an empty list.
-  designedFor                  String[] @default([])
-  audienceClassificationStatus String   @default("unclassified")
-  audienceClassifiedAt          DateTime?
-  audienceClassifiedById        Int?
+  designedFor                  String[]  @default([])
+  audienceClassificationStatus String    @default("unclassified")
+  audienceClassifiedAt         DateTime?
+  audienceClassifiedById       Int?
 
   providerId Int?
   provider   User? @relation(fields: [providerId], references: [id], onDelete: Cascade)
@@ -219,6 +219,8 @@ model Product {
   keywords       ProductKeyword[]
   variationTypes ProductVariationType[]
   sizeProfiles   ProductSizeProfile[]
+  reviewSchedule ProductReviewSchedule?
+  revisions      ProductRevision[]
 
   @@index([providerId])
   @@index([artisanId])
@@ -910,19 +912,19 @@ model SupportTicketEvent {
 }
 
 model ArtisanVerificationDocument {
-  id        Int            @id @default(autoincrement())
-  artisanId Int
-  artisan   ArtisanProfile @relation(fields: [artisanId], references: [userId], onDelete: Cascade)
-  fileType  String
+  id           Int            @id @default(autoincrement())
+  artisanId    Int
+  artisan      ArtisanProfile @relation(fields: [artisanId], references: [userId], onDelete: Cascade)
+  fileType     String
   /// Optional human-readable name for Other documents.
   documentName String?
   /// Stable logical identity used to enforce replacement rules.
-  documentKey String?
-  fileUrl   String
-  status    String         @default("pending")
-  notes     String?
-  createdAt DateTime       @default(now())
-  updatedAt DateTime       @updatedAt
+  documentKey  String?
+  fileUrl      String
+  status       String         @default("pending")
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
 
   @@index([artisanId])
   @@index([artisanId, documentKey])
@@ -957,6 +959,60 @@ model ProductReview {
   @@unique([customerId, productId])
   @@index([productId])
   @@index([orderId])
+}
+
+/// Periodic artisan availability confirmation; separate from product approval.
+model ProductReviewSchedule {
+  id                     Int                    @id @default(autoincrement())
+  productId              Int                    @unique
+  product                Product                @relation(fields: [productId], references: [id], onDelete: Cascade)
+  lastReviewedAt         DateTime?
+  nextReviewAt           DateTime
+  status                 String                 @default("scheduled")
+  lastArtisanConfirmedAt DateTime?
+  lastRequestIssuedAt    DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  history                ProductReviewHistory[]
+
+  @@index([nextReviewAt, status])
+}
+
+model ProductReviewHistory {
+  id          Int                   @id @default(autoincrement())
+  scheduleId  Int
+  schedule    ProductReviewSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  artisanId   Int
+  response    Json?
+  requestedAt DateTime              @default(now())
+  respondedAt DateTime?
+  status      String                @default("requested")
+
+  @@index([scheduleId, requestedAt])
+}
+
+/// Proposed artisan edits remain separate from the approved Product row.
+model ProductRevision {
+  id              Int       @id @default(autoincrement())
+  productId       Int
+  product         Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  artisanId       Int
+  proposedData    Json
+  changedFields   String[]
+  status          String    @default("pending")
+  submittedAt     DateTime  @default(now())
+  reviewedAt      DateTime?
+  reviewerId      Int?
+  rejectionReason String?
+
+  @@index([productId, status])
+  @@index([artisanId, submittedAt])
+}
+
+model ArtisanMetricVisibility {
+  metric    String   @id
+  enabled   Boolean  @default(false)
+  updatedAt DateTime @updatedAt
 }
 
 model ArtisanReview {
@@ -1191,22 +1247,22 @@ model VariationOption {
 /// Current structured size guide for one product audience. Historical checkout
 /// selections are copied into Order.customisationData and never read back from here.
 model ProductSizeProfile {
-  id                     String   @id @default(uuid())
+  id                     String              @id @default(uuid())
   productId              Int
-  product                Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product                Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
   audience               String
   productType            String
   sizingSystem           String
-  unit                    String
+  unit                   String
   measurementDefinitions Json
-  isMadeToMeasure        Boolean  @default(false)
+  isMadeToMeasure        Boolean             @default(false)
   instructions           String?
   illustrationUrl        String?
-  version                 Int      @default(1)
-  sizes                   ProductSizeOption[]
-  fitChoices              ProductFitChoice[]
-  createdAt               DateTime @default(now())
-  updatedAt               DateTime @updatedAt
+  version                Int                 @default(1)
+  sizes                  ProductSizeOption[]
+  fitChoices             ProductFitChoice[]
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
 
   @@unique([productId, audience])
   @@index([productId])

@@ -111,6 +111,20 @@ export class ArtisansService {
     };
   }
 
+  async performance(user: AccessTokenPayload) {
+    const artisanId = this.requireArtisan(user);
+    const [profile, products, orders, reviews, visibility] = await Promise.all([
+      this.prisma.artisanProfile.findUnique({ where: { userId: artisanId }, select: { createdAt: true, rating: true, reviewCount: true } }),
+      this.prisma.product.findMany({ where: { providerId: artisanId, ...activeProductWhere }, select: { id: true, status: true } }),
+      this.prisma.order.groupBy({ by: ['status'], where: { providerId: artisanId, isTestOrder: false }, _count: { _all: true } }),
+      this.prisma.artisanReview.count({ where: { artisanId } }),
+      this.prisma.artisanMetricVisibility.findMany(),
+    ]);
+    const metrics: Record<string, unknown> = { dateOnboarded: profile?.createdAt ?? null, totalProducts: products.length, approvedProducts: products.filter((p) => p.status === 'approved').length, pendingProducts: products.filter((p) => p.status === 'pending').length, customerReviewCount: reviews, averageRating: profile?.rating ?? 0, orders: orders.reduce((sum, row) => sum + row._count._all, 0) };
+    const enabled = new Set(visibility.filter((v) => v.enabled).map((v) => v.metric));
+    return Object.fromEntries(Object.entries(metrics).filter(([key]) => enabled.has(key)));
+  }
+
   async patchMe(user: AccessTokenPayload, dto: UpdateArtisanProfileDto) {
     const userId = this.requireArtisan(user);
     const upserted = await this.prisma.artisanProfile.upsert({
@@ -374,6 +388,15 @@ export class ArtisansService {
       dto.sizeProfiles,
       dto.sizeProfiles !== undefined || hasStandardSizeVariation,
     );
+
+    const reviewFields = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category', 'variationTypes', 'sizeProfiles'];
+    const changedFields = reviewFields.filter((field) => (dto as any)[field] !== undefined);
+    if (existing.status === 'approved' && changedFields.length > 0) {
+      const pending = await this.prisma.productRevision.findFirst({ where: { productId, status: 'pending' } });
+      if (pending) throw new BadRequestException({ message: 'This product already has a pending revision', code: 'PENDING_PRODUCT_REVISION' });
+      await this.prisma.productRevision.create({ data: { productId, artisanId: userId, proposedData: dto as any, changedFields } });
+      return { ...productToDto(existing), revisionStatus: 'pending', changedFields };
+    }
 
     const updated = await this.prisma.product.update({
       where: { id: productId },

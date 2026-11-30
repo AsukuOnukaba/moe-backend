@@ -14,12 +14,14 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import type { AccessTokenPayload } from '../auth/types/jwt-payload';
 import { ProductReviewsService } from './product-reviews.service';
 import { ProductsService } from './products.service';
+import { ProductSizingService } from '../artisans/product-sizing.service';
 
 @Controller('products')
 export class ProductsController {
   constructor(
     private readonly products: ProductsService,
     private readonly reviews: ProductReviewsService,
+    private readonly sizing: ProductSizingService,
   ) {}
 
   @Get('customisation-template')
@@ -90,6 +92,11 @@ export class ProductsController {
       page: query.page ? Number(query.page) : undefined,
       pageSize: query.pageSize ? Number(query.pageSize) : undefined,
     });
+  }
+
+  @Get(':id/size-guide')
+  sizeGuide(@Param('id') id: string) {
+    return this.sizing.getGuide(Number(id));
   }
 
   @Get(':id')

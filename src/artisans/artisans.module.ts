@@ -6,9 +6,10 @@ import { ArtisansController } from './artisans.controller';
 import { ArtisansService } from './artisans.service';
 import { ProductVariationsService } from './product-variations.service';
 import { ProductSizingService } from './product-sizing.service';
+import { ProductsModule } from '../products/products.module';
 
 @Module({
-  imports: [KeywordsModule],
+  imports: [KeywordsModule, ProductsModule],
   controllers: [ArtisansController],
   providers: [ArtisansService, ArtisanReviewsService, ArtisanVerificationService, ProductVariationsService, ProductSizingService],
   exports: [ArtisanReviewsService, ArtisanVerificationService, ProductVariationsService, ProductSizingService],

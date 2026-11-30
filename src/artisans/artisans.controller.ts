@@ -31,6 +31,7 @@ import { CreateArtisanProductDto } from './dto/create-artisan-product.dto';
 import { UpdateArtisanProductDto } from './dto/update-artisan-product.dto';
 import { cloudinaryUrl, createMulterOptions } from '../upload/multer.config';
 import { ProductAvailabilityReviewService } from '../products/product-availability-review.service';
+import { PerformanceAnalyticsService } from '../analytics/performance-analytics.service';
 
 @Controller('artisans')
 export class ArtisansController {
@@ -40,6 +41,7 @@ export class ArtisansController {
     private readonly verification: ArtisanVerificationService,
     private readonly variations: ProductVariationsService,
     private readonly availabilityReviews: ProductAvailabilityReviewService,
+    private readonly analytics: PerformanceAnalyticsService,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -51,6 +53,14 @@ export class ArtisansController {
   @UseGuards(JwtAuthGuard)
   @Get('me/performance')
   performance(@Req() req: Request) { return this.artisans.performance(req.user as AccessTokenPayload); }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('me/performance/products')
+  productPerformance(@Req() req: Request, @Query() query: Record<string, string>) { return this.analytics.artisanProducts(req.user as AccessTokenPayload, query); }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('me/performance/products/:id')
+  productPerformanceDetail(@Req() req: Request, @Param('id') id: string, @Query() query: Record<string, string>) { return this.analytics.artisanProduct(req.user as AccessTokenPayload, Number(id), query); }
 
   @UseGuards(JwtAuthGuard)
   @Post('products/:id/availability-review')

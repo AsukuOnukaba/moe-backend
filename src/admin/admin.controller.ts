@@ -33,6 +33,7 @@ import { UpdateProductSizingDto } from './dto/update-product-sizing.dto';
 import { UpdateProductAudienceDto } from './dto/update-product-audience.dto';
 import { BulkUpdateProductAudienceDto } from './dto/bulk-update-product-audience.dto';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
+import { PerformanceAnalyticsService } from '../analytics/performance-analytics.service';
 import {
   cloudinaryUrl,
   createMessageAttachmentMulterOptions,
@@ -47,6 +48,7 @@ export class AdminController {
     private readonly conversations: ConversationsService,
     private readonly categories: CategoriesService,
     private readonly customOrders: CustomOrdersService,
+    private readonly analytics: PerformanceAnalyticsService,
   ) {}
 
   @Get('dashboard')
@@ -261,14 +263,23 @@ export class AdminController {
 
   @Get('performance/products')
   productPerformance(@Query() query: Record<string, string>) {
-    return this.admin.productPerformance({ page: Number(query.page ?? 1), pageSize: Number(query.pageSize ?? 20), artisanId: query.artisanId ? Number(query.artisanId) : undefined, category: query.category, status: query.status, sort: query.sort });
+    return this.analytics.adminProducts({ ...query, page: Number(query.page ?? 1), pageSize: Number(query.pageSize ?? 20), artisanId: query.artisanId ? Number(query.artisanId) : undefined });
   }
 
+  @Get('performance/products/:id')
+  productPerformanceDetail(@Param('id', ParseIntPipe) id: number, @Query() query: Record<string, string>) { return this.analytics.adminProduct(id, query); }
+
+  @Get('performance/artisans')
+  artisanPerformance(@Query() query: Record<string, string>) { return this.analytics.adminArtisans({ ...query, page: Number(query.page ?? 1), pageSize: Number(query.pageSize ?? 20), artisanId: query.artisanId ? Number(query.artisanId) : undefined }); }
+
+  @Get('performance/artisans/:id')
+  artisanPerformanceDetail(@Param('id', ParseIntPipe) id: number, @Query() query: Record<string, string>) { return this.analytics.adminArtisan(id, query); }
+
   @Get('settings/artisan-metrics')
-  artisanMetricVisibility() { return this.admin.artisanMetricVisibility(); }
+  async artisanMetricVisibility() { const catalogue = ['views', 'uniqueViews', 'orders', 'completedOrders', 'cancelledOrders', 'conversionRate', 'lastOrderAt', 'averageRating', 'reviewCount', 'revenue', 'disputes', 'availability', 'nextReviewAt']; const rows = await this.admin.artisanMetricVisibility(); const saved = Object.fromEntries(rows.map((row) => [row.metric, row.enabled])); return { metrics: Object.fromEntries(catalogue.map((metric) => [metric, saved[metric] ?? false])) }; }
 
   @Patch('settings/artisan-metrics')
-  updateArtisanMetricVisibility(@Body() body: Record<string, boolean>) { return this.admin.updateArtisanMetricVisibility(body); }
+  async updateArtisanMetricVisibility(@Body() body: Record<string, boolean>) { await this.admin.updateArtisanMetricVisibility(body); return this.artisanMetricVisibility(); }
 
   @Get('product-revisions')
   listProductRevisions(@Query('productId') productId?: string) { return this.admin.listProductRevisions(productId ? Number(productId) : undefined); }

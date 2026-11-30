@@ -11,6 +11,7 @@ import { AdminScoresController } from '../sections/admin-scores.controller';
 import { SupportModule } from '../support/support.module';
 import { ArtisansModule } from '../artisans/artisans.module';
 import { CustomOrdersModule } from '../custom-orders/custom-orders.module';
+import { AnalyticsModule } from '../analytics/analytics.module';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { CustomOrdersModule } from '../custom-orders/custom-orders.module';
     SupportModule,
     ArtisansModule,
     CustomOrdersModule,
+    AnalyticsModule,
   ],
   // AdminScoresController MUST be registered before AdminController so
   // GET admin/artisans/scores is not swallowed by GET admin/artisans/:id.

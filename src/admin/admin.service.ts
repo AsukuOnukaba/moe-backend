@@ -1372,7 +1372,8 @@ export class AdminService {
   async artisanMetricVisibility() { return this.prisma.artisanMetricVisibility.findMany({ orderBy: { metric: 'asc' } }); }
 
   async updateArtisanMetricVisibility(values: Record<string, boolean>) {
-    return this.prisma.$transaction(Object.entries(values).map(([metric, enabled]) => this.prisma.artisanMetricVisibility.upsert({ where: { metric }, create: { metric, enabled: Boolean(enabled) }, update: { enabled: Boolean(enabled) } })));
+    const allowed = new Set(['views', 'uniqueViews', 'orders', 'completedOrders', 'cancelledOrders', 'conversionRate', 'lastOrderAt', 'averageRating', 'reviewCount', 'revenue', 'disputes', 'availability', 'nextReviewAt']);
+    return this.prisma.$transaction(Object.entries(values).filter(([metric]) => allowed.has(metric)).map(([metric, enabled]) => this.prisma.artisanMetricVisibility.upsert({ where: { metric }, create: { metric, enabled: Boolean(enabled) }, update: { enabled: Boolean(enabled) } })));
   }
 
   async listProductRevisions(productId?: number) {

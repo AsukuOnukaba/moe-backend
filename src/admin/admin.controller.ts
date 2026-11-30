@@ -11,12 +11,14 @@ import {
   Post,
   Query,
   Req,
+  Res,
   UploadedFile,
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
+import type { Response } from 'express';
 import type { AccessTokenPayload } from '../auth/types/jwt-payload';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { AdminRoleGuard } from '../auth/guards/admin-role.guard';
@@ -34,6 +36,7 @@ import { UpdateProductAudienceDto } from './dto/update-product-audience.dto';
 import { BulkUpdateProductAudienceDto } from './dto/bulk-update-product-audience.dto';
 import { CustomOrdersService } from '../custom-orders/custom-orders.service';
 import { PerformanceAnalyticsService } from '../analytics/performance-analytics.service';
+import { NotFoundException } from '@nestjs/common';
 import {
   cloudinaryUrl,
   createMessageAttachmentMulterOptions,
@@ -90,6 +93,22 @@ export class AdminController {
   @Get('artisans/:id/documents')
   listArtisanDocuments(@Param('id', ParseIntPipe) id: number) {
     return this.admin.listArtisanDocuments(id);
+  }
+
+  @Get('artisans/:id/documents/:docId/file')
+  async getArtisanDocumentFile(
+    @Param('id', ParseIntPipe) id: number,
+    @Param('docId', ParseIntPipe) docId: number,
+    @Res() res: Response,
+  ) {
+    const doc = await this.admin.getArtisanDocumentFile(id, docId);
+    const upstream = await fetch(doc.fileUrl);
+    if (!upstream.ok) {
+      throw new NotFoundException({ message: 'Document file is unavailable', code: 'RESOURCE_NOT_FOUND' });
+    }
+    res.setHeader('Content-Type', upstream.headers.get('content-type') ?? mimeForVerificationType(doc.fileType));
+    res.setHeader('Content-Disposition', `inline; filename="verification-${docId}"`);
+    return res.send(Buffer.from(await upstream.arrayBuffer()));
   }
 
   @Patch('artisans/:id/documents/:docId')
@@ -469,4 +488,9 @@ export class AdminController {
   patchOrder(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.admin.patchOrder(Number(id), body);
   }
+}
+
+function mimeForVerificationType(type: string) {
+  const normalized = type.toLowerCase();
+  return normalized.includes('pdf') ? 'application/pdf' : 'application/octet-stream';
 }

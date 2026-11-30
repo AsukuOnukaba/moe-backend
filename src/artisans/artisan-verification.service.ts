@@ -212,6 +212,15 @@ export class ArtisanVerificationService {
 
     return this.toDto(updated);
   }
+
+  async getDocumentFile(artisanId: number, docId: number) {
+    const doc = await this.prisma.artisanVerificationDocument.findFirst({
+      where: { id: docId, artisanId },
+      select: { fileUrl: true, fileType: true },
+    });
+    if (!doc) throw new NotFoundException({ message: 'Document not found', code: 'RESOURCE_NOT_FOUND' });
+    return doc;
+  }
 }
 
 function slug(value: string): string {

@@ -521,6 +521,10 @@ export class AdminService {
     return this.verification.listForAdmin(artisanId);
   }
 
+  getArtisanDocumentFile(artisanId: number, docId: number) {
+    return this.verification.getDocumentFile(artisanId, docId);
+  }
+
   patchArtisanDocument(
     artisanId: number,
     docId: number,

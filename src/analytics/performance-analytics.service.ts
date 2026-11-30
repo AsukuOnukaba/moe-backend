@@ -26,14 +26,16 @@ export class PerformanceAnalyticsService {
     const orders = await this.prisma.order.findMany({ where: { productId: { in: ids }, isTestOrder: false, ...(createdAt ? { createdAt } : {}) }, select: { id: true, productId: true, status: true, price: true, currency: true, createdAt: true } });
     const orderIds = orders.map((o) => o.id);
     const [events, reviews, disputes] = await Promise.all([
-      this.prisma.userBehaviourEvent.groupBy({ by: ['entityId'], where: { eventType: 'product_view', entityType: 'product', entityId: { in: ids.map(String) }, ...(createdAt ? { createdAt } : {}) }, _count: { _all: true } }),
+      this.prisma.userBehaviourEvent.findMany({ where: { eventType: 'product_view', entityType: 'product', entityId: { in: ids.map(String) }, ...(createdAt ? { createdAt } : {}) }, select: { entityId: true, sessionId: true } }),
       this.prisma.productReview.groupBy({ by: ['productId'], where: { productId: { in: ids }, status: 'approved' }, _avg: { rating: true }, _count: { _all: true } }),
       orderIds.length ? this.prisma.dispute.groupBy({ by: ['orderId'], where: { orderId: { in: orderIds } }, _count: { _all: true } }) : [],
     ]);
     const disputeOrders = new Set(disputes.map((d) => d.orderId));
     const by = new Map<number, any>();
     for (const id of ids) by.set(id, { views: null, uniqueViews: null, orders: 0, completedOrders: 0, cancelledOrders: 0, disputes: 0, averageRating: null, reviewCount: null, lastOrderAt: null, conversionRate: null, revenue: null, revenueByCurrency: {} });
-    for (const e of events) { const m = by.get(Number(e.entityId)); if (m) m.views = e._count._all; }
+    const sessions = new Map<number, Set<string>>();
+    for (const e of events) { const productId = Number(e.entityId); const m = by.get(productId); if (!m) continue; m.views = (m.views ?? 0) + 1; const set = sessions.get(productId) ?? new Set<string>(); set.add(e.sessionId); sessions.set(productId, set); }
+    for (const [productId, set] of sessions) by.get(productId).uniqueViews = set.size;
     for (const r of reviews) { const m = by.get(r.productId); if (m) { m.averageRating = r._avg.rating ?? null; m.reviewCount = r._count._all; } }
     for (const o of orders) { const m = by.get(o.productId); if (!m) continue; m.orders++; if (completed.has(o.status)) m.completedOrders++; if (cancelled.has(o.status)) m.cancelledOrders++; if (disputeOrders.has(o.id)) m.disputes++; if (!m.lastOrderAt || o.createdAt > m.lastOrderAt) m.lastOrderAt = o.createdAt; if (completed.has(o.status) && o.price != null) m.revenueByCurrency[o.currency] = (m.revenueByCurrency[o.currency] ?? 0) + o.price; }
     for (const m of by.values()) { m.conversionRate = m.views && m.views > 0 ? m.orders / m.views : null; if (Object.keys(m.revenueByCurrency).length === 1) m.revenue = Object.values(m.revenueByCurrency)[0]; }
@@ -44,13 +46,13 @@ export class PerformanceAnalyticsService {
     const page = Math.max(1, Number(q.page ?? 1)); const pageSize = Math.min(100, Math.max(1, Number(q.pageSize ?? 20)));
     const where: any = { ...(q.artisanId ? { providerId: q.artisanId } : {}), ...(q.category ? { category: q.category } : {}), ...(q.status ? { status: q.status } : {}) };
     if (q.q?.trim()) where.OR = [{ name: { contains: q.q.trim(), mode: 'insensitive' } }, { description: { contains: q.q.trim(), mode: 'insensitive' } }];
-    const [rows, total] = await Promise.all([this.prisma.product.findMany({ where, orderBy: { updatedAt: q.dir === 'asc' ? 'asc' : 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, providerId: true, stockCount: true, reviewSchedule: true } }), this.prisma.product.count({ where })]);
+    const [rows, total] = await Promise.all([this.prisma.product.findMany({ where, orderBy: { updatedAt: q.dir === 'asc' ? 'asc' : 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, providerId: true, stockCount: true, reviewSchedule: true, imageUrl: true, provider: { select: { name: true } } } }), this.prisma.product.count({ where })]);
     const metrics = await this.productMetrics(rows.map((r) => r.id), q);
-    const data = rows.map((r) => ({ ...r, lastReviewAt: r.reviewSchedule?.lastReviewedAt ?? null, nextReviewAt: r.reviewSchedule?.nextReviewAt ?? null, availability: r.stockCount == null ? null : r.stockCount > 0 ? 'available' : 'out_of_stock', ...metrics.get(r.id) }));
+    const data = rows.map((r) => ({ ...r, artisanName: r.provider?.name ?? null, provider: undefined, lastReviewAt: r.reviewSchedule?.lastReviewedAt ?? null, nextReviewAt: r.reviewSchedule?.nextReviewAt ?? null, availability: r.stockCount == null ? null : r.stockCount > 0 ? 'available' : 'out_of_stock', ...metrics.get(r.id) }));
     return { summary: { productCount: total }, trend: [], data, pagination: { page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)), totalItems: total } };
   }
 
-  async adminProduct(id: number, q: PerformanceQuery) { const product = await this.prisma.product.findUnique({ where: { id }, select: { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, stockCount: true, reviewSchedule: true } }); if (!product) throw new NotFoundException('Product not found'); const metrics = await this.productMetrics([id], q); return { metrics: { ...product, ...metrics.get(id) }, trend: [] }; }
+  async adminProduct(id: number, q: PerformanceQuery) { const product = await this.prisma.product.findUnique({ where: { id }, select: { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, stockCount: true, imageUrl: true, reviewSchedule: true, providerId: true, provider: { select: { name: true } } } }); if (!product) throw new NotFoundException('Product not found'); const metrics = await this.productMetrics([id], q); return { metrics: { ...product, artisanName: product.provider?.name ?? null, provider: undefined, ...metrics.get(id) }, trend: [] }; }
 
   private async visibleForArtisans() { const rows = await this.prisma.artisanMetricVisibility.findMany(); return rows.filter((r) => r.enabled).map((r) => r.metric); }
   async artisanProducts(user: AccessTokenPayload, q: PerformanceQuery) {

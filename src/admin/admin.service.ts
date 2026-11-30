@@ -1395,7 +1395,12 @@ export class AdminService {
 
   async updateArtisanMetricVisibility(values: Record<string, boolean>) {
     const allowed = new Set(['views', 'uniqueViews', 'orders', 'completedOrders', 'cancelledOrders', 'conversionRate', 'lastOrderAt', 'averageRating', 'reviewCount', 'revenue', 'disputes', 'availability', 'nextReviewAt']);
-    return this.prisma.$transaction(Object.entries(values).filter(([metric]) => allowed.has(metric)).map(([metric, enabled]) => this.prisma.artisanMetricVisibility.upsert({ where: { metric }, create: { metric, enabled: Boolean(enabled) }, update: { enabled: Boolean(enabled) } })));
+    const entries = Object.entries(values ?? {});
+    const unknown = entries.filter(([metric]) => !allowed.has(metric)).map(([metric]) => metric);
+    if (unknown.length) throw new BadRequestException({ message: `Unknown artisan metric: ${unknown.join(', ')}`, code: 'VALIDATION_ERROR' });
+    const invalid = entries.filter(([, enabled]) => typeof enabled !== 'boolean');
+    if (invalid.length) throw new BadRequestException({ message: 'Metric visibility values must be boolean', code: 'VALIDATION_ERROR' });
+    return this.prisma.$transaction(entries.map(([metric, enabled]) => this.prisma.artisanMetricVisibility.upsert({ where: { metric }, create: { metric, enabled }, update: { enabled } })));
   }
 
   async listProductRevisions(productId?: number) {

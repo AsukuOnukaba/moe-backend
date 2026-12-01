@@ -223,6 +223,8 @@ export class TestOrderSimulationService {
     const rows = await this.prisma.order.findMany({
       where: { isTestOrder: true },
       include: {
+        customer: { select: { name: true, email: true } },
+        provider: { select: { name: true, email: true, artisanProfile: { select: { brandName: true, businessName: true } } } },
         simulatedSettlement: true,
         artisanPayout: {
           include: { transfers: { orderBy: { recordedAt: 'asc' } } },
@@ -239,6 +241,8 @@ export class TestOrderSimulationService {
     const row = await this.prisma.order.findFirst({
       where: { id: orderId, isTestOrder: true },
       include: {
+        customer: { select: { name: true, email: true } },
+        provider: { select: { name: true, email: true, artisanProfile: { select: { brandName: true, businessName: true } } } },
         simulatedSettlement: true,
         artisanPayout: {
           include: { transfers: { orderBy: { recordedAt: 'asc' } } },
@@ -426,6 +430,11 @@ export class TestOrderSimulationService {
       artisanId: row.providerId,
       productId: row.productId,
       productName: row.productName,
+      customerName: row.customer?.name ?? null,
+      customerEmail: row.customer?.email ?? null,
+      artisanName: row.provider?.artisanProfile?.brandName ?? row.provider?.artisanProfile?.businessName ?? row.provider?.name ?? null,
+      artisanEmail: row.provider?.email ?? null,
+      currentStatus: row.status,
       price: row.price,
       currency: row.currency,
       simulatedPaymentStatus: row.simulatedPaymentStatus,

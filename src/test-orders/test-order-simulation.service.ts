@@ -223,8 +223,6 @@ export class TestOrderSimulationService {
     const rows = await this.prisma.order.findMany({
       where: { isTestOrder: true },
       include: {
-        customer: { select: { name: true, email: true } },
-        provider: { select: { name: true, email: true, artisanProfile: { select: { brandName: true, businessName: true } } } },
         simulatedSettlement: true,
         artisanPayout: {
           include: { transfers: { orderBy: { recordedAt: 'asc' } } },
@@ -233,6 +231,7 @@ export class TestOrderSimulationService {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
+    await this.attachPeople(rows);
     return rows.map((row) => this.toSummary(row));
   }
 
@@ -241,8 +240,6 @@ export class TestOrderSimulationService {
     const row = await this.prisma.order.findFirst({
       where: { id: orderId, isTestOrder: true },
       include: {
-        customer: { select: { name: true, email: true } },
-        provider: { select: { name: true, email: true, artisanProfile: { select: { brandName: true, businessName: true } } } },
         simulatedSettlement: true,
         artisanPayout: {
           include: { transfers: { orderBy: { recordedAt: 'asc' } } },
@@ -254,6 +251,7 @@ export class TestOrderSimulationService {
         message: 'Test order not found',
         code: 'RESOURCE_NOT_FOUND',
       });
+    await this.attachPeople([row]);
     return this.toSummary(row);
   }
 
@@ -430,10 +428,10 @@ export class TestOrderSimulationService {
       artisanId: row.providerId,
       productId: row.productId,
       productName: row.productName,
-      customerName: row.customer?.name ?? null,
-      customerEmail: row.customer?.email ?? null,
-      artisanName: row.provider?.artisanProfile?.brandName ?? row.provider?.artisanProfile?.businessName ?? row.provider?.name ?? null,
-      artisanEmail: row.provider?.email ?? null,
+      customerName: row._customer?.name ?? null,
+      customerEmail: row._customer?.email ?? null,
+      artisanName: row._provider?.artisanProfile?.brandName ?? row._provider?.artisanProfile?.businessName ?? row._provider?.name ?? null,
+      artisanEmail: row._provider?.email ?? null,
       currentStatus: row.status,
       price: row.price,
       currency: row.currency,
@@ -462,5 +460,19 @@ export class TestOrderSimulationService {
       })),
       createdAt: row.createdAt.toISOString(),
     };
+  }
+
+  private async attachPeople(rows: any[]) {
+    const ids = [...new Set(rows.flatMap((row) => [row.customerId, row.providerId]).filter(Boolean))];
+    if (!ids.length) return;
+    const users = await this.prisma.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, email: true, artisanProfile: { select: { brandName: true, businessName: true } } },
+    });
+    const byId = new Map(users.map((user) => [user.id, user]));
+    for (const row of rows) {
+      row._customer = byId.get(row.customerId) ?? null;
+      row._provider = byId.get(row.providerId) ?? null;
+    }
   }
 }

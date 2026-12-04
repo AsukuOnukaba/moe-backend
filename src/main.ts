@@ -29,16 +29,41 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
-  const origins = (process.env.CORS_ORIGINS ?? '')
+  const configuredOrigins = (process.env.CORS_ORIGINS ?? '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
 
+  // Keep the allowlist explicit.  In particular, do not fall back to `true`
+  // (which reflects every origin) when a deployment forgets CORS_ORIGINS.
+  // The Vercel application is a supported production client; configured
+  // origins can add other first-party/staging clients without weakening this
+  // default policy.
+  const allowedOrigins = new Set([
+    'https://moe-africa-mvp.vercel.app',
+    'http://localhost:8080',
+    'http://127.0.0.1:8080',
+    ...configuredOrigins,
+  ]);
+
   app.enableCors({
-    origin: origins.length > 0 ? origins : true,
+    origin: (requestOrigin, callback) => {
+      // Non-browser requests (and health checks) have no Origin header.
+      if (!requestOrigin || allowedOrigins.has(requestOrigin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'Accept',
+      'Origin',
+      'X-Requested-With',
+    ],
     methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+    optionsSuccessStatus: 204,
   });
 
   // SanitizePipe MUST run before ValidationPipe.

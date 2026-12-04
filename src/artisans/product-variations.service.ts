@@ -55,7 +55,10 @@ export class ProductVariationsService {
     dto: ReplaceProductVariationsDto,
   ) {
     const userId = this.requireArtisan(user);
-    await this.ownedProduct(userId, productId);
+    const product = await this.ownedProduct(userId, productId);
+    if (product.status === 'approved') {
+      throw new BadRequestException({ message: 'Approved products must be changed through the revision workflow', code: 'REVISION_WORKFLOW_REQUIRED' });
+    }
     return this.replaceForProduct(productId, dto.variationTypes ?? []);
   }
 
@@ -118,7 +121,10 @@ export class ProductVariationsService {
     isEnabled: boolean,
   ) {
     const userId = this.requireArtisan(user);
-    await this.ownedProduct(userId, productId);
+    const product = await this.ownedProduct(userId, productId);
+    if (product.status === 'approved') {
+      throw new BadRequestException({ message: 'Approved products must be changed through the revision workflow', code: 'REVISION_WORKFLOW_REQUIRED' });
+    }
     const existing = await this.prisma.productVariationType.findFirst({
       where: { id: typeId, productId },
     });

@@ -715,6 +715,7 @@ export class AdminService {
       createdFrom?: string;
       createdTo?: string;
       audienceStatus?: string;
+      revisionStatus?: string;
     },
   ) {
     const skip = (page - 1) * pageSize;
@@ -724,6 +725,8 @@ export class AdminService {
       ? { status, ...activeProductWhere }
       : { ...activeProductWhere };
     if (category) where.category = category;
+    if (extras?.revisionStatus === 'pending') where.revisions = { some: { status: 'pending' } };
+    if (extras?.revisionStatus === 'none') where.revisions = { none: { status: 'pending' } };
     if (extras?.audienceStatus === 'needs_review') {
       where.designedFor = { isEmpty: true };
       where.category = { in: [...AUDIENCE_REQUIRED_CATEGORIES] };
@@ -1405,24 +1408,45 @@ export class AdminService {
   }
 
   async listProductRevisions(productId?: number) {
-    return this.prisma.productRevision.findMany({ where: productId ? { productId } : { status: 'pending' }, orderBy: { submittedAt: 'desc' } });
+    return this.prisma.productRevision.findMany({
+      where: productId ? { productId } : { status: 'pending' },
+      include: { product: { include: { variationTypes: { include: { options: true } }, sizeProfiles: { include: { sizes: true, fitChoices: true } } } } },
+      orderBy: { submittedAt: 'desc' },
+    });
   }
 
   async decideProductRevision(revisionId: number, adminId: number, approved: boolean, reason?: string) {
-    const revision = await this.prisma.productRevision.findUnique({ where: { id: revisionId } });
+    const revision = await this.prisma.productRevision.findUnique({ where: { id: revisionId }, include: { product: true } });
     if (!revision || revision.status !== 'pending') throw new NotFoundException('Pending revision not found');
-    if (!approved) return this.prisma.productRevision.update({ where: { id: revisionId }, data: { status: 'rejected', reviewedAt: new Date(), reviewerId: adminId, rejectionReason: reason ?? null } });
+    if (!approved && !reason?.trim()) throw new BadRequestException({ message: 'A rejection reason is required', code: 'REVISION_REASON_REQUIRED' });
+    if (!approved) {
+      const rejected = await this.prisma.productRevision.update({ where: { id: revisionId }, data: { status: 'rejected', reviewedAt: new Date(), reviewerId: adminId, rejectionReason: reason!.trim() } });
+      await this.notifications.create({ userId: revision.artisanId, type: 'system', title: 'Product update not approved', body: `Your recent changes to ${revision.product.name} were not approved. Reason: ${reason!.trim()}`, link: `/artisan/products/${revision.productId}`, idempotencyKey: `product-revision:${revisionId}:rejected` });
+      return rejected;
+    }
     const proposed = revision.proposedData as Record<string, unknown>;
+    if (revision.product.version !== revision.baseVersion) throw new BadRequestException({ message: 'This revision is stale and must be resubmitted', code: 'STALE_PRODUCT_REVISION' });
     const result = await this.prisma.$transaction(async (tx) => {
-      const allowed = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category'];
+      const allowed = ['name', 'description', 'category', 'productType', 'designedFor', 'price', 'priceMin', 'priceMax', 'originalPrice', 'currency', 'images', 'materials', 'tags', 'stockCount', 'estimatedDelivery', 'estimatedDeliveryDays', 'metaTitle', 'metaDescription'];
       const data: any = {};
       for (const key of allowed) if (proposed[key] !== undefined) data[key === 'priceMin' ? 'price' : key === 'priceMax' ? 'originalPrice' : key] = proposed[key];
-      const product = await tx.product.update({ where: { id: revision.productId }, data: { ...data, status: 'approved', rejectionReason: null } });
+      const product = await tx.product.update({ where: { id: revision.productId }, data: { ...data, status: 'approved', rejectionReason: null, version: { increment: 1 } } });
+      if (Array.isArray(proposed.variationTypes)) {
+        await tx.productVariationType.deleteMany({ where: { productId: revision.productId } });
+        for (const type of proposed.variationTypes as any[]) {
+          await tx.productVariationType.create({ data: { productId: revision.productId, typeName: String(type.typeName), isEnabled: type.isEnabled !== false, isRequired: !!type.isRequired, options: { create: (type.options ?? []).map((option: any, index: number) => ({ label: String(option.label), value: String(option.value), colorHex: option.colorHex ?? null, priceOverride: option.priceOverride ?? null, stockCount: option.stockCount ?? null, isAvailable: option.isAvailable !== false, position: option.position ?? index })) } } });
+        }
+      }
+      if (Array.isArray(proposed.sizeProfiles)) {
+        await tx.productSizeProfile.deleteMany({ where: { productId: revision.productId } });
+        for (const profile of proposed.sizeProfiles as any[]) {
+          await tx.productSizeProfile.create({ data: { productId: revision.productId, audience: String(profile.audience), productType: String(profile.productType), sizingSystem: String(profile.sizingSystem), unit: String(profile.unit), measurementDefinitions: profile.measurementDefinitions as any, isMadeToMeasure: profile.isMadeToMeasure === true, instructions: profile.instructions ?? null, illustrationUrl: profile.illustrationUrl ?? null, sizes: { create: (profile.sizes ?? []).map((size: any, index: number) => ({ label: String(size.label), measurements: size.measurements as any, position: size.position ?? index })) }, fitChoices: { create: (profile.fitChoices ?? []).map((fit: any, index: number) => ({ label: String(fit.label), description: String(fit.description), illustrationUrl: fit.illustrationUrl ?? null, position: fit.position ?? index })) } } });
+        }
+      }
       await tx.productRevision.update({ where: { id: revisionId }, data: { status: 'approved', reviewedAt: new Date(), reviewerId: adminId } });
       return product;
     });
-    if (Array.isArray(proposed.variationTypes)) await this.variations.replaceForProduct(revision.productId, proposed.variationTypes as any);
-    if (Array.isArray(proposed.sizeProfiles)) await this.sizing.replaceForProduct(revision.productId, proposed.sizeProfiles as any);
+    await this.notifications.create({ userId: revision.artisanId, type: 'system', title: 'Product update approved', body: `Your changes to ${revision.product.name} were approved and are now live.`, link: `/artisan/products/${revision.productId}`, idempotencyKey: `product-revision:${revisionId}:approved` });
     return result;
   }
 

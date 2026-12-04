@@ -19,6 +19,7 @@ import { mergeServiceCategoryNames, SERVICE_CATEGORIES } from '../common/service
 import { toStringList } from '../common/string-list';
 import { KeywordsService } from '../keywords/keywords.service';
 import { ARTISAN_ORDER_VIEWS } from '../orders/artisan-order-views';
+import { NotificationsService } from '../notifications/notifications.service';
 import {
   normalizeProductAudiences,
   requiresAudienceClassification,
@@ -36,6 +37,7 @@ export class ArtisansService {
     private readonly keywords: KeywordsService,
     private readonly variations: ProductVariationsService,
     private readonly sizing: ProductSizingService,
+    private readonly notifications: NotificationsService,
   ) {}
 
   private requireArtisan(user: AccessTokenPayload) {
@@ -267,8 +269,19 @@ export class ArtisansService {
       },
     });
 
+    const pending = await this.prisma.productRevision.findMany({
+      where: { productId: { in: items.map((item) => item.id) }, status: 'pending' },
+      select: { productId: true, status: true, submittedAt: true, changedFields: true },
+    });
+    const pendingByProduct = new Map(pending.map((revision) => [revision.productId, revision]));
+
     return {
-      data: items.map((p) => productToDto(p)),
+      data: items.map((p) => ({
+        ...productToDto(p),
+        revisionStatus: pendingByProduct.get(p.id)?.status ?? null,
+        revisionSubmittedAt: pendingByProduct.get(p.id)?.submittedAt?.toISOString() ?? null,
+        changedFields: pendingByProduct.get(p.id)?.changedFields ?? [],
+      })),
       pagination: {
         page: safePage,
         pageSize: safePageSize,
@@ -393,9 +406,42 @@ export class ArtisansService {
     const reviewFields = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category', 'productType', 'variationTypes', 'sizeProfiles'];
     const changedFields = reviewFields.filter((field) => (dto as any)[field] !== undefined);
     if (existing.status === 'approved' && changedFields.length > 0) {
-      const pending = await this.prisma.productRevision.findFirst({ where: { productId, status: 'pending' } });
-      if (pending) throw new BadRequestException({ message: 'This product already has a pending revision', code: 'PENDING_PRODUCT_REVISION' });
-      await this.prisma.productRevision.create({ data: { productId, artisanId: userId, proposedData: dto as any, changedFields } });
+      const current = await this.prisma.product.findUnique({
+        where: { id: productId },
+        include: { variationTypes: { include: { options: true } }, sizeProfiles: { include: { sizes: true, fitChoices: true } } },
+      });
+      if (!current) throw new NotFoundException('Product not found');
+      const proposedData = {
+        name: dto.name ?? current.name,
+        description: dto.description ?? current.description,
+        category: dto.category !== undefined ? category : current.category,
+        productType: dto.productType !== undefined ? dto.productType?.trim() || null : current.productType,
+        designedFor: dto.designedFor !== undefined ? designedFor : current.designedFor,
+        price: dto.priceMin ?? dto.price ?? current.price,
+        priceMin: dto.priceMin ?? current.priceMin,
+        priceMax: dto.priceMax ?? current.priceMax,
+        originalPrice: dto.priceMax ?? dto.originalPrice ?? current.originalPrice,
+        currency: dto.currency ?? current.currency,
+        images: dto.images ?? current.images,
+        materials: dto.materials ?? current.materials,
+        tags: dto.tags ?? current.tags,
+        stockCount: dto.stockCount ?? current.stockCount,
+        estimatedDelivery: dto.estimatedDelivery ?? current.estimatedDelivery,
+        estimatedDeliveryDays: dto.estimatedDeliveryDays ?? current.estimatedDeliveryDays,
+        metaTitle: dto.metaTitle ?? current.metaTitle,
+        metaDescription: dto.metaDescription ?? current.metaDescription,
+        variationTypes: dto.variationTypes ?? current.variationTypes,
+        sizeProfiles: dto.sizeProfiles ?? current.sizeProfiles,
+      };
+      try {
+        await this.prisma.productRevision.create({ data: { productId, artisanId: userId, baseVersion: current.version, proposedData: proposedData as any, changedFields } });
+      } catch (error) {
+        if ((error as any)?.code === 'P2002') throw new BadRequestException({ message: 'This product already has a pending revision', code: 'PENDING_PRODUCT_REVISION' });
+        throw error;
+      }
+      const admins = await this.prisma.user.findMany({ where: { roles: { some: { role: { name: 'admin' } } } }, select: { id: true } });
+      await Promise.all(admins.map((admin) => this.notifications.create({ userId: admin.id, type: 'system', title: 'Product revision submitted', body: `${current.name} has a pending artisan update for review.`, link: `/admin/products/${productId}`, idempotencyKey: `product-revision:${productId}:${current.version}:admin:${admin.id}` })));
+      await this.notifications.create({ userId, type: 'system', title: 'Product update submitted', body: `Your changes to ${current.name} were submitted for admin review.`, link: `/artisan/products/${productId}`, idempotencyKey: `product-revision:${productId}:${current.version}:submitted` });
       return { ...productToDto(existing), revisionStatus: 'pending', changedFields };
     }
 

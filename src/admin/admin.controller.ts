@@ -212,12 +212,13 @@ export class AdminController {
     @Query('createdFrom') createdFrom?: string,
     @Query('createdTo') createdTo?: string,
     @Query('audienceStatus') audienceStatus?: string,
+    @Query('revisionStatus') revisionStatus?: string,
   ) {
     return this.admin.listProducts(
       Math.max(1, Number(page ?? 1)),
       Math.max(1, Math.min(100, Number(pageSize ?? 20))),
       status,
-      { q, category, sort, createdFrom, createdTo, audienceStatus },
+      { q, category, sort, createdFrom, createdTo, audienceStatus, revisionStatus },
     );
   }
 

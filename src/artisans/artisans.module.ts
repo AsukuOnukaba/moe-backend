@@ -8,9 +8,10 @@ import { ProductVariationsService } from './product-variations.service';
 import { ProductSizingService } from './product-sizing.service';
 import { ProductsModule } from '../products/products.module';
 import { AnalyticsModule } from '../analytics/analytics.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
-  imports: [KeywordsModule, ProductsModule, AnalyticsModule],
+  imports: [KeywordsModule, ProductsModule, AnalyticsModule, NotificationsModule],
   controllers: [ArtisansController],
   providers: [ArtisansService, ArtisanReviewsService, ArtisanVerificationService, ProductVariationsService, ProductSizingService],
   exports: [ArtisanReviewsService, ArtisanVerificationService, ProductVariationsService, ProductSizingService],

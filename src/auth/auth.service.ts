@@ -808,6 +808,7 @@ export class AuthService {
       avatarUrl: string | null;
       createdAt: Date;
       emailVerified?: boolean;
+      adminCapabilities?: string[];
     },
     role: MoeRole,
     artisanProfile?: {
@@ -836,6 +837,7 @@ export class AuthService {
       phone: user.phone,
       avatarUrl: user.avatarUrl,
       role,
+      ...(role === 'admin' ? { adminCapabilities: user.adminCapabilities ?? [] } : {}),
       ...(role === 'artisan'
         ? {
             artisanProfile: {

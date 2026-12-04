@@ -21,6 +21,7 @@ export enum CheckoutPaymentMethod {
   COD = 'cod',
   PAYSTACK = 'paystack',
   FLUTTERWAVE = 'flutterwave',
+  SIMULATED = 'simulated',
 }
 
 export class CheckoutShippingAddressDto {

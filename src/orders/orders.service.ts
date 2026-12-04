@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { AccessTokenPayload } from '../auth/types/jwt-payload';
 import { PrismaService } from '../database/prisma.service';
@@ -22,6 +23,9 @@ import { NEW_ORDERS_READINESS_STATUSES } from './readiness.constants';
 import { OrderReadinessService } from './order-readiness.service';
 import { ArtisanPayoutService } from './artisan-payout.service';
 import { resolveSizingSelection } from '../common/product-sizing-selection';
+import { randomUUID } from 'crypto';
+import { ConfigService } from '@nestjs/config';
+import { assertTestOrderEnvironment } from '../test-orders/test-order-environment';
 
 type ShippingAddress = {
   firstName: string;
@@ -104,6 +108,7 @@ export class OrdersService {
     private readonly paymentMethods: PaymentMethodsService,
     private readonly readiness: OrderReadinessService,
     private readonly artisanPayouts: ArtisanPayoutService,
+    @Optional() private readonly config?: ConfigService,
   ) {}
 
   private normalizeShippingAddress(
@@ -607,6 +612,13 @@ export class OrdersService {
     }
 
     const paymentMethod = body.paymentMethod;
+    const isSimulation = paymentMethod === CheckoutPaymentMethod.SIMULATED;
+    if (isSimulation) {
+      if (!this.config) throw new ForbiddenException('Payment simulation is unavailable');
+      assertTestOrderEnvironment(this.config);
+      const fixture = await this.prisma.user.findFirst({ where: { id: customerId, isTestUser: true, status: 'active' } });
+      if (!fixture) throw new ForbiddenException('Payment simulation requires a dedicated local test user');
+    }
     const paymentMethodId = body.paymentMethodId?.trim() || null;
     const gatewayToken = body.gatewayToken?.trim() || null;
 
@@ -804,14 +816,14 @@ export class OrdersService {
         shippingState: shippingAddress.state,
         shippingCountry: shippingAddress.country,
         shippingPostalCode: shippingAddress.postalCode,
-        paymentMethod: simulation ? 'simulated' : paymentMethod,
+      paymentMethod: simulation ? 'simulated' : paymentMethod,
         paymentMethodId: resolvedPaymentMethodId,
         paymentReference,
         paymentStatus:
           paymentMethod === CheckoutPaymentMethod.COD ? 'unpaid' : 'unpaid',
-        isTestOrder: simulation?.isTestOrder ?? false,
-        testReference: simulation?.testReference ?? null,
-        simulatedPaymentStatus: simulation ? 'pending' : null,
+        isTestOrder: isSimulation || Boolean(simulation),
+        testReference: isSimulation ? `TEST-${randomUUID().toUpperCase()}` : (simulation?.testReference ?? null),
+        simulatedPaymentStatus: isSimulation || simulation ? 'pending' : null,
         estimatedDelivery:
           product.estimatedDelivery ??
           (product.estimatedDeliveryDays
@@ -821,6 +833,14 @@ export class OrdersService {
     });
 
     await this.appendStatusHistory(dbOrder.id, 'pending', customerId, null);
+
+    if (isSimulation) {
+      await this.prisma.$transaction([
+        this.prisma.order.update({ where: { id: dbOrder.id }, data: { status: 'confirmed', paymentStatus: 'paid', simulatedPaymentStatus: 'succeeded' } }),
+        this.prisma.simulatedPaymentSettlement.create({ data: { orderId: dbOrder.id, customerId, amountMinor: Math.round((dbOrder.price ?? 0) * 100), currency: dbOrder.currency, status: 'succeeded', createdById: customerId } }),
+        this.prisma.orderStatusHistory.create({ data: { orderId: dbOrder.id, status: 'confirmed', changedBy: customerId, note: 'SIMULATED PAYMENT — no gateway contacted' } }),
+      ]);
+    }
 
     // Phase 1: assign readiness workflow for newly created orders with a provider.
     // Historical orders are not backfilled into this mandatory flow.

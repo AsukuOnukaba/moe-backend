@@ -1421,7 +1421,7 @@ export class AdminService {
     if (!approved && !reason?.trim()) throw new BadRequestException({ message: 'A rejection reason is required', code: 'REVISION_REASON_REQUIRED' });
     if (!approved) {
       const rejected = await this.prisma.productRevision.update({ where: { id: revisionId }, data: { status: 'rejected', reviewedAt: new Date(), reviewerId: adminId, rejectionReason: reason!.trim() } });
-      await this.notifications.create({ userId: revision.artisanId, type: 'system', title: 'Product update not approved', body: `Your recent changes to ${revision.product.name} were not approved. Reason: ${reason!.trim()}`, link: `/artisan/products/${revision.productId}`, idempotencyKey: `product-revision:${revisionId}:rejected` });
+      await this.notifications.create({ userId: revision.artisanId, type: 'system', title: 'Product update not approved', body: `Your recent changes to ${revision.product.name} were not approved. Reason: ${reason!.trim()}`, link: `/artisan/dashboard?tab=products&productId=${revision.productId}`, idempotencyKey: `product-revision:${revisionId}:rejected` });
       return rejected;
     }
     const proposed = revision.proposedData as Record<string, unknown>;
@@ -1446,7 +1446,7 @@ export class AdminService {
       await tx.productRevision.update({ where: { id: revisionId }, data: { status: 'approved', reviewedAt: new Date(), reviewerId: adminId } });
       return product;
     });
-    await this.notifications.create({ userId: revision.artisanId, type: 'system', title: 'Product update approved', body: `Your changes to ${revision.product.name} were approved and are now live.`, link: `/artisan/products/${revision.productId}`, idempotencyKey: `product-revision:${revisionId}:approved` });
+    await this.notifications.create({ userId: revision.artisanId, type: 'system', title: 'Product update approved', body: `Your changes to ${revision.product.name} were approved and are now live.`, link: `/artisan/dashboard?tab=products&productId=${revision.productId}`, idempotencyKey: `product-revision:${revisionId}:approved` });
     return result;
   }
 

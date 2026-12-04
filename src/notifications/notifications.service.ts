@@ -88,7 +88,7 @@ export class NotificationsService {
       type: 'order_update',
       title: 'Order placed',
       body: `Your order #${orderId} has been received.`,
-      link: `/orders/${orderId}`,
+      link: `/marketplace/orders/${orderId}`,
       idempotencyKey: `order:${orderId}:created`,
     });
   }
@@ -123,7 +123,7 @@ export class NotificationsService {
       type: 'order_update',
       title: `Order ${humanStatus}`,
       body: `Order #${orderId} is now ${humanStatus}.`,
-      link: `/orders/${orderId}`,
+      link: `/marketplace/orders/${orderId}`,
       idempotencyKey: `order:${orderId}:status:${newStatus.trim().toLowerCase()}`,
     });
   }
@@ -181,7 +181,7 @@ export class NotificationsService {
       type: 'product_removed_by_admin',
       title: 'Product removed',
       body: `"${input.productName}" was permanently removed by an administrator.${reasonSuffix}`,
-      link: '/artisan/products',
+      link: '/artisan/dashboard?tab=products',
       idempotencyKey: `product:${input.productId}:removed_by_admin`,
     });
   }
@@ -590,7 +590,7 @@ export class NotificationsService {
       type: 'order_update',
       title: 'Delivery update',
       body: `"${productName}" delivery status: ${status.replace(/_/g, ' ')}.`,
-      link: `/orders/${orderId}`,
+      link: `/marketplace/orders/${orderId}`,
       idempotencyKey: `order:${orderId}:delivery:${status}`,
     });
   }

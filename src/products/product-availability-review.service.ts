@@ -47,7 +47,7 @@ export class ProductAvailabilityReviewService {
         return true;
       });
       if (!request) continue;
-      await this.notifications.create({ userId: artisanId, type: 'system', title: 'Product availability review due', body: `Please confirm that ${row.product.name} is still available.`, link: `/artisan/products/${row.product.id}`, idempotencyKey: `product-review:${row.id}:${now.toISOString().slice(0, 10)}` });
+      await this.notifications.create({ userId: artisanId, type: 'system', title: 'Product availability review due', body: `Please confirm that ${row.product.name} is still available.`, link: `/artisan/dashboard?tab=products&productId=${row.product.id}`, idempotencyKey: `product-review:${row.id}:${now.toISOString().slice(0, 10)}` });
       issued++;
     }
     return { issued };

@@ -441,7 +441,7 @@ export class ArtisansService {
       }
       const admins = await this.prisma.user.findMany({ where: { roles: { some: { role: { name: 'admin' } } } }, select: { id: true } });
       await Promise.all(admins.map((admin) => this.notifications.create({ userId: admin.id, type: 'system', title: 'Product revision submitted', body: `${current.name} has a pending artisan update for review.`, link: `/admin/products/${productId}`, idempotencyKey: `product-revision:${productId}:${current.version}:admin:${admin.id}` })));
-      await this.notifications.create({ userId, type: 'system', title: 'Product update submitted', body: `Your changes to ${current.name} were submitted for admin review.`, link: `/artisan/products/${productId}`, idempotencyKey: `product-revision:${productId}:${current.version}:submitted` });
+      await this.notifications.create({ userId, type: 'system', title: 'Product update submitted', body: `Your changes to ${current.name} were submitted for admin review.`, link: `/artisan/dashboard?tab=products&productId=${productId}`, idempotencyKey: `product-revision:${productId}:${current.version}:submitted` });
       return { ...productToDto(existing), revisionStatus: 'pending', changedFields };
     }
 

@@ -615,7 +615,7 @@ export class OrdersService {
     const isSimulation = paymentMethod === CheckoutPaymentMethod.SIMULATED;
     if (isSimulation) {
       if (!this.config) throw new ForbiddenException('Payment simulation is unavailable');
-      assertTestOrderEnvironment(this.config);
+      assertTestOrderEnvironment(this.config, undefined, customerId);
       const fixture = await this.prisma.user.findFirst({ where: { id: customerId, isTestUser: true, status: 'active' } });
       if (!fixture) throw new ForbiddenException('Payment simulation requires a dedicated local test user');
     }
@@ -884,6 +884,24 @@ export class OrdersService {
       }),
       paymentMethods,
     };
+  }
+
+  async simulationCapability(user?: AccessTokenPayload) {
+    try {
+      if (!this.config || !user || user.role !== 'customer') {
+        return { eligible: false };
+      }
+      assertTestOrderEnvironment(this.config, undefined, user.sub);
+      const fixture = await this.prisma.user.findFirst({
+        where: { id: user.sub, isTestUser: true, status: 'active' },
+        select: { id: true },
+      });
+      return fixture
+        ? { eligible: true, paymentMethod: 'simulated' as const }
+        : { eligible: false };
+    } catch {
+      return { eligible: false };
+    }
   }
 
   async patch(

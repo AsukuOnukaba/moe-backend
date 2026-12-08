@@ -45,4 +45,32 @@ describe('test-order environment gate', () => {
       ForbiddenException,
     );
   });
+
+  it('allows only an explicitly allowlisted hosted demo customer', () => {
+    const hosted = {
+      ...safe,
+      APP_ENV: 'production',
+      NODE_ENV: 'production',
+      HOSTED_TEST_ORDER_DEMO_ENABLED: 'true',
+      HOSTED_TEST_ORDER_CUSTOMER_IDS: '166,167',
+    };
+    expect(assertTestOrderEnvironment(config(hosted), undefined, 166)).toMatchObject({
+      databaseName: 'moe_dev',
+    });
+    expect(() =>
+      assertTestOrderEnvironment(config(hosted), undefined, 168),
+    ).toThrow(ForbiddenException);
+  });
+
+  it('keeps hosted simulation disabled by default in production', () => {
+    const hosted = {
+      ...safe,
+      APP_ENV: 'production',
+      NODE_ENV: 'production',
+      HOSTED_TEST_ORDER_CUSTOMER_IDS: '166',
+    };
+    expect(() =>
+      assertTestOrderEnvironment(config(hosted), undefined, 166),
+    ).toThrow(NotFoundException);
+  });
 });

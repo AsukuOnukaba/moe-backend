@@ -37,6 +37,16 @@ class EnvVars {
   @IsString()
   TEST_ORDER_SIMULATION_ADMIN_IDS?: string;
 
+  /** Explicit production-hosted demo switch; keep disabled by default. */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  HOSTED_TEST_ORDER_DEMO_ENABLED?: 'true' | 'false';
+
+  /** Customer IDs permitted to use hosted simulated checkout. */
+  @IsOptional()
+  @IsString()
+  HOSTED_TEST_ORDER_CUSTOMER_IDS?: string;
+
   @IsOptional()
   @IsString()
   CORS_ORIGINS?: string;

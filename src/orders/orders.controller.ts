@@ -10,6 +10,12 @@ export class OrdersController {
   constructor(private readonly orders: OrdersService) {}
 
   @UseGuards(JwtAuthGuard)
+  @Get('simulation-capability')
+  simulationCapability(@Req() req: Request) {
+    return this.orders.simulationCapability(req.user as AccessTokenPayload);
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get()
   list(@Req() req: Request, @Query() query: any) {
     const user = req.user as AccessTokenPayload;
@@ -51,4 +57,3 @@ export class OrdersController {
     return this.orders.patch(user, id, body);
   }
 }
-

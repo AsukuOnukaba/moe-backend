@@ -113,6 +113,7 @@ export class TestOrderSimulationService {
         code: 'VALIDATION_ERROR',
       });
     }
+    assertTestOrderEnvironment(this.config, admin.sub, customerId);
 
     const hiddenProviders = await catalogueProviderFilter(this.prisma);
     const [customer, artisan, product] = await Promise.all([

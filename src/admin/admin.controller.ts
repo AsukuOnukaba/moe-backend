@@ -320,12 +320,14 @@ export class AdminController {
     @Query('pageSize') pageSize?: string,
     @Query('role') role?: string,
     @Query('status') status?: string,
+    @Query('search') search?: string,
   ) {
     return this.admin.listUsers(
       Math.max(1, Number(page ?? 1)),
       Math.max(1, Math.min(100, Number(pageSize ?? 20))),
       role,
       status,
+      search,
     );
   }
 

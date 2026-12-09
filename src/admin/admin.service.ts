@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
+import type { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
 import { activeProductWhere } from '../common/active-product';
 import { productToDto } from '../common/product-mapper';
@@ -1030,15 +1031,24 @@ export class AdminService {
     });
   }
 
-  async listUsers(page: number, pageSize: number, role?: string, status?: string) {
+  async listUsers(page: number, pageSize: number, role?: string, status?: string, search?: string) {
     const skip = (page - 1) * pageSize;
 
-    const where: Record<string, unknown> = {};
+    const where: Prisma.UserWhereInput = {};
     if (role) {
       where.roles = { some: { role: { name: role } } };
     }
     if (status === 'suspended') {
       where.status = 'suspended';
+    }
+    const term = search?.trim();
+    if (term) {
+      const numericId = /^\d+$/.test(term) ? Number(term) : undefined;
+      where.OR = [
+        { name: { contains: term, mode: 'insensitive' } },
+        { email: { contains: term, mode: 'insensitive' } },
+        ...(numericId !== undefined ? [{ id: numericId }] : []),
+      ];
     }
 
     const [totalItems, items] = await Promise.all([

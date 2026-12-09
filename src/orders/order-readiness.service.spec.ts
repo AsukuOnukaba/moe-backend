@@ -78,6 +78,7 @@ describe('OrderReadinessService', () => {
       order: {
         findUnique: jest.fn(async () => ({
           id: 9,
+          productId: 22,
           providerId: 37,
           productName: 'Card Holder Mini',
           productionStartedAt: null,
@@ -86,6 +87,9 @@ describe('OrderReadinessService', () => {
           artisanPayout: { id: 3, status: 'requested', approvedAmount: null },
         })),
         update: jest.fn(async ({ data }: any) => { updates.push(data); return data; }),
+      },
+      product: {
+        findUnique: jest.fn(async () => ({ fulfillmentType: null })),
       },
       orderReadinessEvent: { create: jest.fn(async ({ data }: any) => { events.push(data); return data; }) },
       orderArtisanPayout: { update: jest.fn(async ({ data }: any) => { payoutUpdates.push(data); return data; }) },

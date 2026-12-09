@@ -761,8 +761,9 @@ export class OrderReadinessService {
             orderBy: { version: 'desc' },
             take: 1,
           },
-          product: { select: { fulfillmentType: true } },
-          artisanPayout: true,
+          artisanPayout: {
+            include: { transfers: { select: { id: true } } },
+          },
         },
       });
       if (!order?.providerId) {
@@ -777,14 +778,34 @@ export class OrderReadinessService {
       if (order.readinessWorkflowStatus !== 'approved' || !order.readinessAssessments[0]) {
         throw new ConflictException({ message: 'Only an approved readiness assessment can be amended', code: 'CONFLICT' });
       }
+      const payout = order.artisanPayout;
+      const payoutHasApprovedOrTransferredFunds = Boolean(
+        payout && (
+          payout.approvedAmount != null ||
+          (payout.transfers?.length ?? 0) > 0 ||
+          ['amount_approved', 'recorded', 'verified'].includes(payout.status)
+        ),
+      );
+      if (payoutHasApprovedOrTransferredFunds) {
+        throw new ConflictException({
+          message: 'Readiness cannot be amended after payout approval or transfer',
+          code: 'CONFLICT',
+        });
+      }
+      const product = order.fulfillmentType == null
+        ? await tx.product.findUnique({
+            where: { id: order.productId },
+            select: { fulfillmentType: true },
+          })
+        : null;
       await tx.order.update({
         where: { id: orderId },
         data: {
           readinessWorkflowStatus: 'changes_requested',
           // Snapshot an explicit product classification for legacy orders when
           // an amendment is requested; never infer it from price/custom status.
-          ...(order.fulfillmentType == null && order.product?.fulfillmentType
-            ? { fulfillmentType: order.product.fulfillmentType }
+          ...(order.fulfillmentType == null && product?.fulfillmentType
+            ? { fulfillmentType: product.fulfillmentType }
             : {}),
         },
       });

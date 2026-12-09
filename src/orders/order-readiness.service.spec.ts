@@ -58,6 +58,59 @@ describe('OrderReadinessService', () => {
         currency: 'NGN',
       }),
     ).toBe('standard');
+    expect(
+      svc.resolveAssessmentType({
+        isCustomOrder: false,
+        fulfillmentType: 'made_to_order',
+        price: 1000,
+        currency: 'NGN',
+      }),
+    ).toBe('detailed');
+  });
+
+  it('reopens approved readiness, preserves assessment history, and locks the payout', async () => {
+    const assessment = { id: 12, version: 1, status: 'approved', payload: { productAvailable: true } };
+    const updates: any[] = [];
+    const payoutUpdates: any[] = [];
+    const events: any[] = [];
+    const notifications = { notifyReadinessChangesRequested: jest.fn(async () => ({})) };
+    const tx = {
+      order: {
+        findUnique: jest.fn(async () => ({
+          id: 9,
+          providerId: 37,
+          productName: 'Card Holder Mini',
+          productionStartedAt: null,
+          readinessWorkflowStatus: 'approved',
+          readinessAssessments: [assessment],
+          artisanPayout: { id: 3, status: 'requested', approvedAmount: null },
+        })),
+        update: jest.fn(async ({ data }: any) => { updates.push(data); return data; }),
+      },
+      orderReadinessEvent: { create: jest.fn(async ({ data }: any) => { events.push(data); return data; }) },
+      orderArtisanPayout: { update: jest.fn(async ({ data }: any) => { payoutUpdates.push(data); return data; }) },
+    };
+    const svc = build({ $transaction: async (fn: any) => fn(tx) }, notifications);
+    const result = await svc.requestAmendment(
+      { sub: 9, email: 'admin@test', role: 'admin' },
+      9,
+      { reason: 'Product is made to order; provide the legitimate material estimate.' },
+    );
+    expect(result.workflowStatus).toBe('changes_requested');
+    expect(updates[0]).toEqual({ readinessWorkflowStatus: 'changes_requested' });
+    expect(events[0]).toMatchObject({ action: 'amendment_requested', actorId: 9 });
+    expect(payoutUpdates[0]).toMatchObject({
+      status: 'requested',
+      fundingRequired: true,
+      approvedAmount: null,
+      amountApprovedById: null,
+    });
+    expect(notifications.notifyReadinessChangesRequested).toHaveBeenCalledWith(
+      37,
+      9,
+      'Card Holder Mini',
+      expect.stringContaining('made to order'),
+    );
   });
 
   it('falls back to default threshold when env unset', () => {

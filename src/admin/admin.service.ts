@@ -1437,7 +1437,7 @@ export class AdminService {
     const proposed = revision.proposedData as Record<string, unknown>;
     if (revision.product.version !== revision.baseVersion) throw new BadRequestException({ message: 'This revision is stale and must be resubmitted', code: 'STALE_PRODUCT_REVISION' });
     const result = await this.prisma.$transaction(async (tx) => {
-      const allowed = ['name', 'description', 'category', 'productType', 'designedFor', 'price', 'priceMin', 'priceMax', 'originalPrice', 'currency', 'images', 'materials', 'tags', 'stockCount', 'estimatedDelivery', 'estimatedDeliveryDays', 'metaTitle', 'metaDescription'];
+      const allowed = ['name', 'description', 'category', 'productType', 'fulfillmentType', 'designedFor', 'price', 'priceMin', 'priceMax', 'originalPrice', 'currency', 'images', 'materials', 'tags', 'stockCount', 'estimatedDelivery', 'estimatedDeliveryDays', 'metaTitle', 'metaDescription'];
       const data: any = {};
       for (const key of allowed) if (proposed[key] !== undefined) data[key === 'priceMin' ? 'price' : key === 'priceMax' ? 'originalPrice' : key] = proposed[key];
       const product = await tx.product.update({ where: { id: revision.productId }, data: { ...data, status: 'approved', rejectionReason: null, version: { increment: 1 } } });

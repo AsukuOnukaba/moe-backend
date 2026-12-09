@@ -54,10 +54,12 @@ export class OrderReadinessService {
 
   resolveAssessmentType(order: {
     isCustomOrder: boolean;
+    fulfillmentType?: string | null;
     highValueOverride?: boolean | null;
     price?: number | null;
     currency?: string | null;
   }): 'standard' | 'detailed' {
+    if (order.fulfillmentType === 'made_to_order') return 'detailed';
     if (order.highValueOverride === true) return 'detailed';
     if (order.isCustomOrder) return 'detailed';
     const price = Number(order.price ?? 0);
@@ -732,6 +734,101 @@ export class OrderReadinessService {
       }
       return result;
     });
+  }
+
+  /** Reopen an approved assessment for a controlled artisan amendment. */
+  async requestAmendment(
+    admin: AccessTokenPayload,
+    orderId: number,
+    body: { reason?: string },
+  ) {
+    if (admin.role !== 'admin') {
+      throw new ForbiddenException({ message: 'Forbidden', code: 'FORBIDDEN' });
+    }
+    const reason = String(body.reason ?? '').trim();
+    if (!reason) {
+      throw new BadRequestException({
+        message: 'A reason is required',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+    const result = await this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findUnique({
+        where: { id: orderId },
+        include: {
+          readinessAssessments: {
+            where: { status: 'approved' },
+            orderBy: { version: 'desc' },
+            take: 1,
+          },
+          product: { select: { fulfillmentType: true } },
+          artisanPayout: true,
+        },
+      });
+      if (!order?.providerId) {
+        throw new NotFoundException({ message: 'Order not found', code: 'RESOURCE_NOT_FOUND' });
+      }
+      if (order.productionStartedAt) {
+        throw new ConflictException({ message: 'Production already started', code: 'CONFLICT' });
+      }
+      if (order.readinessWorkflowStatus === 'changes_requested') {
+        throw new ConflictException({ message: 'An amendment is already awaiting artisan resubmission', code: 'CONFLICT' });
+      }
+      if (order.readinessWorkflowStatus !== 'approved' || !order.readinessAssessments[0]) {
+        throw new ConflictException({ message: 'Only an approved readiness assessment can be amended', code: 'CONFLICT' });
+      }
+      await tx.order.update({
+        where: { id: orderId },
+        data: {
+          readinessWorkflowStatus: 'changes_requested',
+          // Snapshot an explicit product classification for legacy orders when
+          // an amendment is requested; never infer it from price/custom status.
+          ...(order.fulfillmentType == null && order.product?.fulfillmentType
+            ? { fulfillmentType: order.product.fulfillmentType }
+            : {}),
+        },
+      });
+      await tx.orderReadinessEvent.create({
+        data: {
+          orderId,
+          actorId: admin.sub,
+          action: 'amendment_requested',
+          detail: { assessmentId: order.readinessAssessments[0].id, reason },
+        },
+      });
+      // An old approval must never authorize production after an amendment.
+      if (order.artisanPayout) {
+        await tx.orderArtisanPayout.update({
+          where: { id: order.artisanPayout.id },
+          data: {
+            status: 'requested',
+            fundingRequired: true,
+            approvedAmount: null,
+            amountApprovedById: null,
+            amountApprovedAt: null,
+            amountApprovalReason: null,
+            exceptionApproved: false,
+            exceptionReason: null,
+            limitPolicyStatus: null,
+          },
+        });
+      }
+      return {
+        orderId,
+        assessmentId: order.readinessAssessments[0].id,
+        workflowStatus: 'changes_requested',
+        reason,
+        providerId: order.providerId,
+        productName: order.productName ?? `Order #${orderId}`,
+      };
+    });
+    await this.notifications.notifyReadinessChangesRequested(
+      result.providerId,
+      result.orderId,
+      result.productName,
+      result.reason,
+    );
+    return result;
   }
 
   async extendDeadline(

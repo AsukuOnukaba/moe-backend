@@ -129,6 +129,20 @@ export class OrderReadinessController {
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @Post('admin/orders/:id/readiness/amend')
+  requestAmendment(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: { reason?: string },
+  ) {
+    return this.readiness.requestAmendment(
+      req.user as AccessTokenPayload,
+      Number(id),
+      body,
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard)
   @Post('admin/orders/:id/readiness/extend')
   extend(
     @Req() req: Request,

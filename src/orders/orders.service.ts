@@ -797,6 +797,7 @@ export class OrdersService {
         providerName: artisanProfile?.brandName ?? provider?.name ?? '',
         customizationId: null,
         isCustomOrder: Boolean(baseCustomisation),
+        fulfillmentType: product.fulfillmentType ?? null,
         status: 'pending',
         basePrice: priced.basePrice,
         rushSurcharge: rushOrder ? priced.rushSurcharge : null,

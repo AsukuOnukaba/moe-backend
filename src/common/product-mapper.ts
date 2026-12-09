@@ -55,6 +55,7 @@ export function productToDto(p: {
   imageUrl?: string | null;
   category?: string | null;
   productType?: string | null;
+  fulfillmentType?: string | null;
   providerId?: number | null;
   featured?: boolean | null;
   isBestSeller?: boolean | null;
@@ -94,6 +95,7 @@ export function productToDto(p: {
     images: Array.isArray(p.images) ? p.images : (p.imageUrl ? [p.imageUrl] : []),
     category: p.category ?? null,
     productType: p.productType ?? null,
+    fulfillmentType: p.fulfillmentType ?? null,
     providerId: p.providerId ?? null,
     featured: p.featured ?? false,
     isBestSeller: p.isBestSeller ?? false,

@@ -145,7 +145,34 @@ export class ArtisanPayoutService {
     const existing = await this.prisma.orderArtisanPayout.findUnique({
       where: { orderId: params.orderId },
     });
-    if (existing) return existing;
+    if (existing) {
+      const requested =
+        params.payload && typeof params.payload === 'object' &&
+        typeof (params.payload as Record<string, unknown>).estimatedMaterialCost === 'number'
+          ? (params.payload as Record<string, number>).estimatedMaterialCost
+          : null;
+      // A reopened assessment may replace a previously empty request, but an
+      // approved/recorded payout is never silently rewritten.
+      if (existing.status === 'requested' && existing.approvedAmount == null) {
+        return this.prisma.orderArtisanPayout.update({
+          where: { id: existing.id },
+          data: {
+            assessmentId: params.assessmentId || existing.assessmentId,
+            requestedAmount: requested,
+            fundingRequired: true,
+            events: {
+              create: {
+                orderId: params.orderId,
+                actorId: params.actorId,
+                action: 'payout_request_updated',
+                detail: { assessmentId: params.assessmentId, requestedAmount: requested, source: 'readiness_approval' },
+              },
+            },
+          },
+        });
+      }
+      return existing;
+    }
 
     const payload =
       params.payload && typeof params.payload === 'object'

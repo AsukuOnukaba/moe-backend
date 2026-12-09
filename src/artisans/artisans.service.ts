@@ -322,6 +322,7 @@ export class ArtisansService {
         images: dto.images ?? [],
         category,
         productType: dto.productType?.trim() || null,
+        fulfillmentType: dto.fulfillmentType ?? null,
         designedFor,
         audienceClassificationStatus:
           designedFor.length > 0 ? 'classified' : 'unclassified',
@@ -403,7 +404,7 @@ export class ArtisansService {
       dto.sizeProfiles !== undefined || hasStandardSizeVariation,
     );
 
-    const reviewFields = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category', 'productType', 'variationTypes', 'sizeProfiles'];
+    const reviewFields = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category', 'productType', 'fulfillmentType', 'variationTypes', 'sizeProfiles'];
     const changedFields = reviewFields.filter((field) => (dto as any)[field] !== undefined);
     if (existing.status === 'approved' && changedFields.length > 0) {
       const current = await this.prisma.product.findUnique({
@@ -416,6 +417,7 @@ export class ArtisansService {
         description: dto.description ?? current.description,
         category: dto.category !== undefined ? category : current.category,
         productType: dto.productType !== undefined ? dto.productType?.trim() || null : current.productType,
+        fulfillmentType: dto.fulfillmentType !== undefined ? dto.fulfillmentType : current.fulfillmentType,
         designedFor: dto.designedFor !== undefined ? designedFor : current.designedFor,
         price: dto.priceMin ?? dto.price ?? current.price,
         priceMin: dto.priceMin ?? current.priceMin,
@@ -475,6 +477,9 @@ export class ArtisansService {
           : {}),
         ...(dto.productType !== undefined
           ? { productType: dto.productType?.trim() || null }
+          : {}),
+        ...(dto.fulfillmentType !== undefined
+          ? { fulfillmentType: dto.fulfillmentType }
           : {}),
         ...(dto.designedFor !== undefined
           ? {

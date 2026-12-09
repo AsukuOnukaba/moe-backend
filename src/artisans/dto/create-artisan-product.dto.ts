@@ -74,6 +74,11 @@ export class CreateArtisanProductDto {
   productType?: string | null;
 
   @IsOptional()
+  @IsString()
+  @IsIn(['ready_made', 'made_to_order'])
+  fulfillmentType?: 'ready_made' | 'made_to_order' | null;
+
+  @IsOptional()
   @IsArray()
   @IsIn([...PRODUCT_AUDIENCES], { each: true })
   designedFor?: string[];

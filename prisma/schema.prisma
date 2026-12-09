@@ -174,6 +174,8 @@ model Product {
   category                     String?
   /// Structured Step 1 product type, independent of optional size profiles.
   productType                  String?
+  /// Explicit fulfilment model: ready_made or made_to_order. Null preserves legacy products.
+  fulfillmentType              String?
   price                        Float?
   priceMin                     Float?
   priceMax                     Float?
@@ -296,6 +298,8 @@ model Order {
   providerName           String?
   customizationId        Int?
   isCustomOrder          Boolean @default(false)
+  /// Snapshot of the product fulfilment model at order creation.
+  fulfillmentType        String?
   status                 String  @default("pending")
   price                  Float?
   basePrice              Float?

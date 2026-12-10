@@ -1199,7 +1199,6 @@ export class ArtisanPayoutService {
       admin.sub,
       'payout_transfer_verify',
     );
-    await this.ensureStageClaim(admin, orderId, 'verification');
     if (!body.notes?.trim()) {
       throw new BadRequestException({
         message: 'verification notes are required',
@@ -1238,6 +1237,11 @@ export class ArtisanPayoutService {
         code: 'RECORDER_CANNOT_VERIFY',
       });
     }
+
+    // Enforce separation of duties before assigning the verification case. A
+    // recorder attempting to verify their own transfer must receive the
+    // explicit self-verification denial, not a claim-ownership error.
+    await this.ensureStageClaim(admin, orderId, 'verification');
 
     const evidenceCount = transfer.evidence.length + (files?.length ?? 0);
     if (evidenceCount < 1) {

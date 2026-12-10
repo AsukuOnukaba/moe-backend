@@ -23,6 +23,7 @@ import type {
   RecordPayoutTransferBody,
   VerifyPayoutTransferBody,
 } from './dto/artisan-payout.dto';
+import { FINANCE_QUEUE_VIEW_CAPABILITY } from './payout.constants';
 import type { PayoutLimitsConfig, PayoutStatus } from './payout.constants';
 import { assertTestOrderEnvironment } from '../test-orders/test-order-environment';
 
@@ -88,7 +89,10 @@ export class ArtisanPayoutService {
 
   async listFinanceQueues(actor: AccessTokenPayload) {
     const actorCapabilities = await this.capabilities.listCapabilities(actor.sub);
-    const allowedStages = (['funding', 'transfer', 'verification'] as FinanceStage[]).filter((stage) => actorCapabilities.includes(this.stageCapability(stage)));
+    const canViewAllQueues = actorCapabilities.includes(FINANCE_QUEUE_VIEW_CAPABILITY) || actorCapabilities.includes('finance_staff_manage');
+    const allowedStages = canViewAllQueues
+      ? (['funding', 'transfer', 'verification'] as FinanceStage[])
+      : (['funding', 'transfer', 'verification'] as FinanceStage[]).filter((stage) => actorCapabilities.includes(this.stageCapability(stage)));
     if (allowedStages.length === 0) throw new ForbiddenException({ message: 'Finance capability required', code: 'FINANCE_CAPABILITY_REQUIRED' });
     const payouts = await this.prisma.orderArtisanPayout.findMany({
       where: { fundingRequired: true, status: { in: ['requested', 'amount_approved', 'recorded'] } },

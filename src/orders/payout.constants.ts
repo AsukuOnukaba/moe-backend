@@ -1,4 +1,7 @@
 /** Admin capability strings for artisan payout finance actions. */
+/** Read-only access to all Finance queues; it never authorises a payout action. */
+export const FINANCE_QUEUE_VIEW_CAPABILITY = 'finance_queue_view' as const;
+
 export const PAYOUT_CAPABILITIES = [
   'payout_amount_approve',
   'payout_transfer_record',

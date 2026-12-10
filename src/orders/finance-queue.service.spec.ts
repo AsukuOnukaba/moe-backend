@@ -23,6 +23,7 @@ describe('Finance stage claims', () => {
     const prisma: any = {
       orderArtisanPayout: {
         findUnique: jest.fn().mockResolvedValue(payout),
+        findMany: jest.fn().mockResolvedValue([payout]),
         updateMany: jest.fn().mockImplementation(async ({ data }: any) => {
           if (payout.fundingClaimedById != null) return { count: 0 };
           payout.fundingClaimedById = data.fundingClaimedById;
@@ -30,6 +31,7 @@ describe('Finance stage claims', () => {
           return { count: 1 };
         }),
       },
+      user: { findMany: jest.fn().mockResolvedValue([{ id: 37, name: 'Test artisan', email: 'artisan@test.local' }]) },
       orderArtisanPayoutEvent: { create: jest.fn().mockResolvedValue({}) },
     };
     const capabilities = { assertCapability: jest.fn().mockResolvedValue(undefined), listCapabilities: jest.fn().mockResolvedValue(['payout_amount_approve']) };
@@ -52,5 +54,20 @@ describe('Finance stage claims', () => {
     const { service, capabilities } = setup();
     capabilities.assertCapability.mockRejectedValueOnce(new Error('denied'));
     await expect(service.claimFinanceStage(actor(101), 1, 'funding')).rejects.toThrow('denied');
+  });
+
+  it('lets a Finance manager view every queue without granting payout authority', async () => {
+    const { service, capabilities } = setup();
+    capabilities.listCapabilities.mockResolvedValue(['finance_staff_manage']);
+    const queues = await service.listFinanceQueues(actor(9));
+    expect(queues).toEqual(expect.objectContaining({ funding: expect.any(Array), transfer: expect.any(Array), verification: expect.any(Array) }));
+    expect(capabilities.assertCapability).not.toHaveBeenCalled();
+  });
+
+  it('keeps payout actions capability-protected for a Finance manager', async () => {
+    const { service, capabilities } = setup();
+    capabilities.assertCapability.mockRejectedValueOnce(new Error('denied'));
+    await expect(service.claimFinanceStage(actor(9), 1, 'funding')).rejects.toThrow('denied');
+    expect(capabilities.assertCapability).toHaveBeenCalledWith(9, 'payout_amount_approve');
   });
 });

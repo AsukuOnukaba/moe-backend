@@ -1131,13 +1131,22 @@ export class AdminService {
 
   async createFinanceStaff(actorId: number, body: { name: string; email: string; temporaryPassword: string; capabilities: string[] }) {
     await this.assertFinanceStaffManager(actorId);
-    const allowed = new Set(['payout_amount_approve', 'payout_transfer_record', 'payout_transfer_verify']);
+    const allowed = new Set(['finance_queue_view', 'payout_amount_approve', 'payout_transfer_record', 'payout_transfer_verify']);
     const capabilities = [...new Set((body.capabilities ?? []).map(String).map((v) => v.trim()).filter((v) => allowed.has(v)))];
     if (!body.name?.trim() || !body.email?.trim() || !body.temporaryPassword?.trim() || capabilities.length === 0) {
       throw new BadRequestException({ message: 'Name, email, temporary password and at least one Finance capability are required', code: 'VALIDATION_ERROR' });
     }
     const created = await this.createUser({ name: body.name, email: body.email, role: 'admin', temporaryPassword: body.temporaryPassword });
     await this.prisma.user.update({ where: { id: created.id }, data: { adminCapabilities: capabilities } });
+    await this.prisma.adminAuditLog.create({
+      data: {
+        action: 'finance_staff_created',
+        adminUserId: actorId,
+        targetType: 'user',
+        targetId: created.id,
+        metadata: { capabilities },
+      },
+    });
     return { ...(await this.getUser(created.id)), temporaryPassword: body.temporaryPassword };
   }
 
@@ -1147,11 +1156,23 @@ export class AdminService {
     if (!user || !user.roles.some((r) => r.role.name === 'admin')) throw new NotFoundException({ message: 'Finance staff account not found', code: 'RESOURCE_NOT_FOUND' });
     const data: { adminCapabilities?: string[]; status?: string } = {};
     if (body.capabilities) {
-      const allowed = new Set(['payout_amount_approve', 'payout_transfer_record', 'payout_transfer_verify']);
+      const allowed = new Set(['finance_queue_view', 'payout_amount_approve', 'payout_transfer_record', 'payout_transfer_verify']);
       data.adminCapabilities = [...new Set(body.capabilities.map(String).filter((v) => allowed.has(v)))];
     }
     if (body.status) data.status = body.status;
     await this.prisma.user.update({ where: { id }, data });
+    await this.prisma.adminAuditLog.create({
+      data: {
+        action: 'finance_staff_updated',
+        adminUserId: actorId,
+        targetType: 'user',
+        targetId: id,
+        metadata: {
+          ...(body.capabilities ? { capabilities: data.adminCapabilities } : {}),
+          ...(body.status ? { status: body.status } : {}),
+        },
+      },
+    });
     return this.getUser(id);
   }
 

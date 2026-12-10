@@ -352,6 +352,23 @@ export class AdminController {
     return this.admin.createUser(body);
   }
 
+  @Post('finance/staff')
+  createFinanceStaff(
+    @Req() req: Request,
+    @Body() body: { name: string; email: string; temporaryPassword: string; capabilities: string[] },
+  ) {
+    return this.admin.createFinanceStaff((req.user as AccessTokenPayload).sub, body);
+  }
+
+  @Patch('finance/staff/:id')
+  updateFinanceStaff(
+    @Req() req: Request,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { capabilities?: string[]; status?: 'active' | 'suspended' },
+  ) {
+    return this.admin.updateFinanceStaff((req.user as AccessTokenPayload).sub, id, body);
+  }
+
   @Post('users/:id/reset-password')
   resetUserPassword(@Param('id') id: string) {
     return this.admin.resetUserPassword(Number(id));

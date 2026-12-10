@@ -828,6 +828,15 @@ export class AuthService {
       reviewCount: number;
     } | null,
   ) {
+    const mainAdminIds = new Set(
+      (this.config.get<string>('MAIN_ADMIN_USER_IDS') ?? '')
+        .split(',')
+        .map((value) => Number(value.trim()))
+        .filter((value) => Number.isFinite(value) && value > 0),
+    );
+    const adminCapabilities = role === 'admin'
+      ? [...new Set([...(user.adminCapabilities ?? []), ...(mainAdminIds.has(user.id) ? ['finance_staff_manage'] : [])])]
+      : [];
     return {
       id: user.id,
       username: user.email.split('@')[0],
@@ -837,7 +846,7 @@ export class AuthService {
       phone: user.phone,
       avatarUrl: user.avatarUrl,
       role,
-      ...(role === 'admin' ? { adminCapabilities: user.adminCapabilities ?? [] } : {}),
+      ...(role === 'admin' ? { adminCapabilities } : {}),
       ...(role === 'artisan'
         ? {
             artisanProfile: {

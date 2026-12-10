@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import type { Prisma } from '@prisma/client';
 import { randomBytes } from 'crypto';
@@ -40,6 +41,7 @@ export class AdminService {
     private readonly verification: ArtisanVerificationService,
     private readonly variations: ProductVariationsService,
     private readonly sizing: ProductSizingService,
+    private readonly config: ConfigService,
   ) {}
 
   private splitCustomerName(fullName: string) {
@@ -1068,6 +1070,7 @@ export class AdminService {
         name: u.name,
         email: u.email,
         roles: u.roles.map((r) => r.role.name),
+        adminCapabilities: u.adminCapabilities,
         artisanStatus: u.artisanProfile?.status ?? null,
         status: u.status ?? 'active',
         createdAt: u.createdAt.toISOString(),
@@ -1100,6 +1103,7 @@ export class AdminService {
       createdAt: rest.createdAt.toISOString(),
       updatedAt: rest.updatedAt.toISOString(),
       roles: roles.map((r) => r.role.name),
+      adminCapabilities: rest.adminCapabilities,
       artisanProfile: artisanProfile
         ? {
             userId: artisanProfile.userId,
@@ -1114,6 +1118,41 @@ export class AdminService {
         : null,
       customerProfile: addresses.length > 0 ? { addresses } : null,
     };
+  }
+
+  private async assertFinanceStaffManager(actorId: number) {
+    const rawIds = this.config.get<string>('MAIN_ADMIN_USER_IDS') ?? '';
+    const configured = new Set(rawIds.split(',').map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0));
+    const actor = await this.prisma.user.findUnique({ where: { id: actorId }, select: { adminCapabilities: true } });
+    if (!configured.has(actorId) && !(actor?.adminCapabilities ?? []).includes('finance_staff_manage')) {
+      throw new ForbiddenException({ message: 'Main Admin authorization is required to manage Finance staff', code: 'FINANCE_STAFF_MANAGE_REQUIRED' });
+    }
+  }
+
+  async createFinanceStaff(actorId: number, body: { name: string; email: string; temporaryPassword: string; capabilities: string[] }) {
+    await this.assertFinanceStaffManager(actorId);
+    const allowed = new Set(['payout_amount_approve', 'payout_transfer_record', 'payout_transfer_verify']);
+    const capabilities = [...new Set((body.capabilities ?? []).map(String).map((v) => v.trim()).filter((v) => allowed.has(v)))];
+    if (!body.name?.trim() || !body.email?.trim() || !body.temporaryPassword?.trim() || capabilities.length === 0) {
+      throw new BadRequestException({ message: 'Name, email, temporary password and at least one Finance capability are required', code: 'VALIDATION_ERROR' });
+    }
+    const created = await this.createUser({ name: body.name, email: body.email, role: 'admin', temporaryPassword: body.temporaryPassword });
+    await this.prisma.user.update({ where: { id: created.id }, data: { adminCapabilities: capabilities } });
+    return { ...(await this.getUser(created.id)), temporaryPassword: body.temporaryPassword };
+  }
+
+  async updateFinanceStaff(actorId: number, id: number, body: { capabilities?: string[]; status?: 'active' | 'suspended' }) {
+    await this.assertFinanceStaffManager(actorId);
+    const user = await this.prisma.user.findUnique({ where: { id }, include: { roles: { include: { role: true } } } });
+    if (!user || !user.roles.some((r) => r.role.name === 'admin')) throw new NotFoundException({ message: 'Finance staff account not found', code: 'RESOURCE_NOT_FOUND' });
+    const data: { adminCapabilities?: string[]; status?: string } = {};
+    if (body.capabilities) {
+      const allowed = new Set(['payout_amount_approve', 'payout_transfer_record', 'payout_transfer_verify']);
+      data.adminCapabilities = [...new Set(body.capabilities.map(String).filter((v) => allowed.has(v)))];
+    }
+    if (body.status) data.status = body.status;
+    await this.prisma.user.update({ where: { id }, data });
+    return this.getUser(id);
   }
 
   async patchUser(

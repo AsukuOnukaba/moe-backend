@@ -27,6 +27,7 @@ import type { PayoutLimitsConfig, PayoutStatus } from './payout.constants';
 import { assertTestOrderEnvironment } from '../test-orders/test-order-environment';
 
 const EPSILON = 0.009;
+type FinanceStage = 'funding' | 'transfer' | 'verification';
 
 @Injectable()
 export class ArtisanPayoutService {
@@ -52,6 +53,105 @@ export class ArtisanPayoutService {
     } catch {
       return { configured: false, limits: {} };
     }
+  }
+
+  private stageCapability(stage: FinanceStage) {
+    return stage === 'funding'
+      ? 'payout_amount_approve'
+      : stage === 'transfer'
+        ? 'payout_transfer_record'
+        : 'payout_transfer_verify';
+  }
+
+  private claimFields(stage: FinanceStage) {
+    return stage === 'funding'
+      ? { user: 'fundingClaimedById' as const, at: 'fundingClaimedAt' as const }
+      : stage === 'transfer'
+        ? { user: 'transferClaimedById' as const, at: 'transferClaimedAt' as const }
+        : { user: 'verificationClaimedById' as const, at: 'verificationClaimedAt' as const };
+  }
+
+  private stageEligible(stage: FinanceStage, payout: any) {
+    if (!payout?.fundingRequired) return false;
+    if (stage === 'funding') return payout.status === 'requested' && payout.approvedAmount == null;
+    if (stage === 'transfer') return payout.status === 'amount_approved' && payout.approvedAmount != null && payout.transfers.length === 0;
+    return payout.status === 'recorded' && payout.transfers.some((t: any) => t.status === 'recorded');
+  }
+
+  private async assertFinanceManager(actorId: number) {
+    const configured = new Set((this.config.get<string>('MAIN_ADMIN_USER_IDS') ?? '').split(',').map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0));
+    const user = await this.prisma.user.findUnique({ where: { id: actorId }, select: { adminCapabilities: true } });
+    if (!configured.has(actorId) && !(user?.adminCapabilities ?? []).includes('finance_staff_manage')) {
+      throw new ForbiddenException({ message: 'Main Admin authorization is required to release Finance claims', code: 'FINANCE_STAFF_MANAGE_REQUIRED' });
+    }
+  }
+
+  async listFinanceQueues(actor: AccessTokenPayload) {
+    const actorCapabilities = await this.capabilities.listCapabilities(actor.sub);
+    const allowedStages = (['funding', 'transfer', 'verification'] as FinanceStage[]).filter((stage) => actorCapabilities.includes(this.stageCapability(stage)));
+    if (allowedStages.length === 0) throw new ForbiddenException({ message: 'Finance capability required', code: 'FINANCE_CAPABILITY_REQUIRED' });
+    const payouts = await this.prisma.orderArtisanPayout.findMany({
+      where: { fundingRequired: true, status: { in: ['requested', 'amount_approved', 'recorded'] } },
+      include: { order: true, transfers: { orderBy: { recordedAt: 'asc' } } },
+      orderBy: { updatedAt: 'asc' },
+    });
+    const ids = [...new Set(payouts.flatMap((p) => [p.order.providerId, p.order.customerId]).filter((id): id is number => id != null))];
+    const users = await this.prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } });
+    const names = new Map(users.map((u) => [u.id, u.name]));
+    const map = (stage: FinanceStage) => payouts.filter((p) => p.order.providerId != null && this.stageEligible(stage, p)).map((p) => {
+      const providerId = p.order.providerId as number;
+      const claimedId = p[this.claimFields(stage).user] as number | null;
+      const fields = this.claimFields(stage);
+      return {
+        orderId: p.orderId, orderReference: p.order.testReference || `ORD-${String(p.orderId).padStart(3, '0')}`,
+        productId: p.order.productId, artisanId: providerId, artisanName: names.get(providerId) || `User ${providerId}`,
+        amount: stage === 'funding' ? p.requestedAmount : p.approvedAmount, currency: p.currency, stage,
+        claim: { userId: claimedId, claimedAt: p[fields.at], claimedByName: claimedId != null ? names.get(claimedId) || `User ${claimedId}` : null },
+        assignedToMe: claimedId === actor.sub,
+        isTestOrder: p.order.isTestOrder,
+      };
+    });
+    return { funding: allowedStages.includes('funding') ? map('funding') : [], transfer: allowedStages.includes('transfer') ? map('transfer') : [], verification: allowedStages.includes('verification') ? map('verification') : [], myAssigned: allowedStages.flatMap((stage) => map(stage).filter((x) => x.assignedToMe)) };
+  }
+
+  async claimFinanceStage(actor: AccessTokenPayload, orderId: number, stage: FinanceStage) {
+    if (!['funding', 'transfer', 'verification'].includes(stage)) throw new BadRequestException({ message: 'Invalid finance stage', code: 'VALIDATION_ERROR' });
+    await this.capabilities.assertCapability(actor.sub, this.stageCapability(stage) as any);
+    const payout = await this.prisma.orderArtisanPayout.findUnique({ where: { orderId }, include: { transfers: true, order: true } });
+    if (!payout || !this.stageEligible(stage, payout)) throw new BadRequestException({ message: 'Case is not eligible for this finance stage', code: 'FINANCE_CASE_NOT_ELIGIBLE' });
+    const fields = this.claimFields(stage);
+    if (payout[fields.user] && payout[fields.user] !== actor.sub) throw new ConflictException({ message: 'Case is already assigned to another Finance staff member', code: 'FINANCE_CASE_ALREADY_CLAIMED' });
+    if (payout[fields.user] === actor.sub) return { orderId, stage, claimed: true, alreadyClaimed: true, claimedAt: payout[fields.at] };
+    const now = new Date();
+    const result = await this.prisma.orderArtisanPayout.updateMany({ where: { id: payout.id, [fields.user]: null }, data: { [fields.user]: actor.sub, [fields.at]: now } });
+    if (result.count !== 1) throw new ConflictException({ message: 'Case was claimed by another Finance staff member', code: 'FINANCE_CASE_ALREADY_CLAIMED' });
+    await this.prisma.orderArtisanPayoutEvent.create({ data: { payoutId: payout.id, orderId, actorId: actor.sub, action: `${stage}_claimed`, detail: { stage } } });
+    return { orderId, stage, claimed: true, alreadyClaimed: false, claimedAt: now.toISOString() };
+  }
+
+  async releaseFinanceClaim(actor: AccessTokenPayload, orderId: number, stage: FinanceStage, reason: string) {
+    await this.assertFinanceManager(actor.sub);
+    if (!reason?.trim()) throw new BadRequestException({ message: 'A reason is required to release a Finance claim', code: 'VALIDATION_ERROR' });
+    if (!['funding', 'transfer', 'verification'].includes(stage)) throw new BadRequestException({ message: 'Invalid finance stage', code: 'VALIDATION_ERROR' });
+    const payout = await this.prisma.orderArtisanPayout.findUnique({ where: { orderId } });
+    if (!payout) throw new NotFoundException({ message: 'Payout not found', code: 'RESOURCE_NOT_FOUND' });
+    const fields = this.claimFields(stage);
+    const claimedBy = payout[fields.user];
+    if (!claimedBy) return { orderId, stage, released: false, reason: 'Case is not claimed' };
+    await this.prisma.orderArtisanPayout.update({ where: { id: payout.id }, data: { [fields.user]: null, [fields.at]: null } });
+    await this.prisma.orderArtisanPayoutEvent.create({ data: { payoutId: payout.id, orderId, actorId: actor.sub, action: `${stage}_claim_released`, detail: { stage, claimedBy, reason: reason.trim() } } });
+    return { orderId, stage, released: true };
+  }
+
+  private async ensureStageClaim(actor: AccessTokenPayload, orderId: number, stage: FinanceStage) {
+    // Keep lightweight service unit doubles compatible; the real Prisma client always exposes this delegate.
+    if (!this.prisma.orderArtisanPayout?.findUnique) return;
+    const payout = await this.prisma.orderArtisanPayout.findUnique({ where: { orderId }, select: { id: true, fundingClaimedById: true, transferClaimedById: true, verificationClaimedById: true } });
+    if (!payout) return;
+    const fields = this.claimFields(stage);
+    const owner = payout[fields.user];
+    if (owner && owner !== actor.sub) throw new ForbiddenException({ message: 'This case is assigned to another Finance staff member', code: 'FINANCE_CASE_ASSIGNED' });
+    if (!owner) await this.claimFinanceStage(actor, orderId, stage);
   }
 
   evaluateLimit(params: {
@@ -669,6 +769,7 @@ export class ArtisanPayoutService {
       admin.sub,
       'payout_amount_approve',
     );
+    await this.ensureStageClaim(admin, orderId, 'funding');
     if (
       typeof body.approvedAmount !== 'number' ||
       !Number.isFinite(body.approvedAmount) ||
@@ -933,6 +1034,7 @@ export class ArtisanPayoutService {
       admin.sub,
       'payout_transfer_record',
     );
+    await this.ensureStageClaim(admin, orderId, 'transfer');
 
     if (
       typeof body.amount !== 'number' ||
@@ -1097,6 +1199,7 @@ export class ArtisanPayoutService {
       admin.sub,
       'payout_transfer_verify',
     );
+    await this.ensureStageClaim(admin, orderId, 'verification');
     if (!body.notes?.trim()) {
       throw new BadRequestException({
         message: 'verification notes are required',

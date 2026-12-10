@@ -166,6 +166,11 @@ class EnvVars {
   @IsString()
   ADMIN_PAYOUT_FINANCE_USER_IDS?: string;
 
+  /** Main Admin IDs allowed to create/update Finance staff accounts. */
+  @IsOptional()
+  @IsString()
+  MAIN_ADMIN_USER_IDS?: string;
+
   /** Per-currency initial payout controls consumed by ArtisanPayoutService. */
   @IsOptional()
   @IsString()

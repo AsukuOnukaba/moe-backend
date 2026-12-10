@@ -1,0 +1,56 @@
+import { ArtisanPayoutService } from './artisan-payout.service';
+
+const actor = (id: number) => ({ sub: id, email: `${id}@test.local`, role: 'admin' as const });
+
+describe('Finance stage claims', () => {
+  function setup() {
+    const payout: any = {
+      id: 10,
+      orderId: 1,
+      status: 'requested',
+      fundingRequired: true,
+      approvedAmount: null,
+      requestedAmount: 3000,
+      fundingClaimedById: null,
+      fundingClaimedAt: null,
+      transferClaimedById: null,
+      transferClaimedAt: null,
+      verificationClaimedById: null,
+      verificationClaimedAt: null,
+      transfers: [],
+      order: { id: 1, providerId: 37, customerId: 15, productId: 122, isTestOrder: true, testReference: 'TEST-1' },
+    };
+    const prisma: any = {
+      orderArtisanPayout: {
+        findUnique: jest.fn().mockResolvedValue(payout),
+        updateMany: jest.fn().mockImplementation(async ({ data }: any) => {
+          if (payout.fundingClaimedById != null) return { count: 0 };
+          payout.fundingClaimedById = data.fundingClaimedById;
+          payout.fundingClaimedAt = data.fundingClaimedAt;
+          return { count: 1 };
+        }),
+      },
+      orderArtisanPayoutEvent: { create: jest.fn().mockResolvedValue({}) },
+    };
+    const capabilities = { assertCapability: jest.fn().mockResolvedValue(undefined), listCapabilities: jest.fn().mockResolvedValue(['payout_amount_approve']) };
+    const config = { get: jest.fn().mockReturnValue('') };
+    return { service: new ArtisanPayoutService(prisma, {} as any, capabilities as any, config as any), prisma, capabilities };
+  }
+
+  it('allows exactly one concurrent funding claim', async () => {
+    const { service, prisma } = setup();
+    const results = await Promise.allSettled([
+      service.claimFinanceStage(actor(101), 1, 'funding'),
+      service.claimFinanceStage(actor(102), 1, 'funding'),
+    ]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
+    expect(prisma.orderArtisanPayoutEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires the stage capability before claiming', async () => {
+    const { service, capabilities } = setup();
+    capabilities.assertCapability.mockRejectedValueOnce(new Error('denied'));
+    await expect(service.claimFinanceStage(actor(101), 1, 'funding')).rejects.toThrow('denied');
+  });
+});

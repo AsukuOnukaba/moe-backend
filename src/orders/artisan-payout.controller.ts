@@ -29,6 +29,32 @@ import type {
 export class ArtisanPayoutController {
   constructor(private readonly payouts: ArtisanPayoutService) {}
 
+  @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @Get('admin/finance/queues')
+  financeQueues(@Req() req: Request) {
+    return this.payouts.listFinanceQueues(req.user as AccessTokenPayload);
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @Post('admin/orders/:id/artisan-payout/claim')
+  claimFinanceStage(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: { stage: 'funding' | 'transfer' | 'verification' },
+  ) {
+    return this.payouts.claimFinanceStage(req.user as AccessTokenPayload, Number(id), body.stage);
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @Post('admin/orders/:id/artisan-payout/release-claim')
+  releaseFinanceClaim(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: { stage: 'funding' | 'transfer' | 'verification'; reason: string },
+  ) {
+    return this.payouts.releaseFinanceClaim(req.user as AccessTokenPayload, Number(id), body.stage, body.reason);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Get('orders/:id/artisan-payout')
   getBundle(@Req() req: Request, @Param('id') id: string) {

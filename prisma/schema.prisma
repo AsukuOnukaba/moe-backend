@@ -515,6 +515,13 @@ model OrderArtisanPayout {
   /// requested | amount_approved | recorded | verified | rejected | disputed | reversed | not_required
   status                        String    @default("requested")
   isSimulated                   Boolean   @default(false)
+  /// First-to-claim ownership for each independent finance stage.
+  fundingClaimedById            Int?
+  fundingClaimedAt              DateTime?
+  transferClaimedById           Int?
+  transferClaimedAt             DateTime?
+  verificationClaimedById       Int?
+  verificationClaimedAt         DateTime?
   disputeFlag                   Boolean   @default(false)
   disputeNotes                  String?
   /// Total approved artisan payable across milestones (may equal sum of milestones).
@@ -534,6 +541,9 @@ model OrderArtisanPayout {
 
   @@index([status])
   @@index([assessmentId])
+  @@index([fundingClaimedById])
+  @@index([transferClaimedById])
+  @@index([verificationClaimedById])
 }
 
 model OrderArtisanPayoutMilestone {

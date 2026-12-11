@@ -323,6 +323,39 @@ export class TestOrderSimulationService {
     });
   }
 
+  async attachSimulatedPayoutEvidence(
+    admin: AccessTokenPayload,
+    orderId: number,
+    transferId: number,
+  ) {
+    this.assertAllowed(admin.sub);
+    const transfer = await this.prisma.orderArtisanPayoutTransfer.findFirst({
+      where: {
+        id: transferId,
+        isSimulated: true,
+        payout: { orderId, order: { isTestOrder: true } },
+      },
+    });
+    if (!transfer) {
+      throw new NotFoundException({
+        message: 'Simulated transfer not found',
+        code: 'RESOURCE_NOT_FOUND',
+      });
+    }
+    const evidence = await this.prisma.orderArtisanPayoutEvidence.create({
+      data: {
+        transferId,
+        attachmentPublicId: `test-simulation/payout-evidence/${orderId}/${transferId}`,
+        attachmentResourceType: 'raw',
+        attachmentName: 'SIMULATED-PAYOUT-EVIDENCE.txt',
+        attachmentMimeType: 'text/plain',
+        attachmentBytes: 0,
+        attachmentKind: 'document',
+      },
+    });
+    return { ...evidence, label: 'SIMULATED PAYOUT EVIDENCE' };
+  }
+
   /**
    * Create clearly labelled QC evidence for an isolated simulator order.
    * Real orders continue to require an uploaded final-product photo through

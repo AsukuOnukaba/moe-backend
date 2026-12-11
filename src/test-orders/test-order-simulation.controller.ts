@@ -76,6 +76,19 @@ export class TestOrderSimulationController {
     );
   }
 
+  @Post(':id/payouts/:transferId/evidence')
+  attachSimulatedPayoutEvidence(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Param('transferId') transferId: string,
+  ) {
+    return this.simulation.attachSimulatedPayoutEvidence(
+      req.user as AccessTokenPayload,
+      Number(id),
+      Number(transferId),
+    );
+  }
+
   @Post(':id/quality/submit')
   submitSimulatedQuality(@Req() req: Request, @Param('id') id: string) {
     return this.simulation.submitSimulatedQuality(

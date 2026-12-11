@@ -110,6 +110,89 @@ export class OrderMilestoneService {
     };
   }
 
+  /**
+   * Reconcile a verified historical initial transfer with its initial
+   * milestone. This is intentionally restricted to simulator test orders;
+   * ordinary payouts must use the normal milestone-linked recording flow.
+   */
+  async reconcileInitialTransfer(
+    admin: AccessTokenPayload,
+    orderId: number,
+    transferId: number,
+  ) {
+    await this.capabilities.assertCapability(admin.sub, 'payout_amount_approve');
+    const payout = await this.prisma.orderArtisanPayout.findUnique({
+      where: { orderId },
+      include: {
+        order: true,
+        milestones: { include: { transfers: true } },
+        transfers: true,
+      },
+    });
+    if (!payout || !payout.order.isTestOrder) {
+      throw new NotFoundException({
+        message: 'Simulated payout not found',
+        code: 'RESOURCE_NOT_FOUND',
+      });
+    }
+    const initial = payout.milestones.find((m) => m.kind === 'initial');
+    const transfer = payout.transfers.find((t) => t.id === transferId);
+    if (!initial || !transfer) {
+      throw new NotFoundException({
+        message: 'Initial milestone or transfer not found',
+        code: 'RESOURCE_NOT_FOUND',
+      });
+    }
+    if (transfer.milestoneId === initial.id) {
+      return { reconciled: true, alreadyReconciled: true, transferId, milestoneId: initial.id };
+    }
+    if (transfer.milestoneId != null) {
+      throw new ConflictException({
+        message: 'Transfer is already linked to another milestone',
+        code: 'TRANSFER_MILESTONE_CONFLICT',
+      });
+    }
+    if (transfer.status !== 'verified' || !transfer.isSimulated) {
+      throw new BadRequestException({
+        message: 'Only verified simulated transfers can be reconciled',
+        code: 'RECONCILIATION_NOT_ALLOWED',
+      });
+    }
+    if (
+      Math.abs(transfer.amount - initial.approvedAmount) > EPSILON ||
+      transfer.currency.toUpperCase() !== initial.currency.toUpperCase()
+    ) {
+      throw new ConflictException({
+        message: 'Transfer amount or currency does not match the initial milestone',
+        code: 'TRANSFER_MILESTONE_MISMATCH',
+      });
+    }
+    await this.prisma.$transaction([
+      this.prisma.orderArtisanPayoutTransfer.update({
+        where: { id: transfer.id },
+        data: { milestoneId: initial.id },
+      }),
+      this.prisma.orderArtisanPayoutMilestone.update({
+        where: { id: initial.id },
+        data: { status: 'verified' },
+      }),
+      this.prisma.orderArtisanPayoutEvent.create({
+        data: {
+          payoutId: payout.id,
+          orderId,
+          actorId: admin.sub,
+          action: 'milestone_transfer_reconciled',
+          detail: {
+            transferId: transfer.id,
+            milestoneId: initial.id,
+            reason: 'Link verified historical initial transfer to initial milestone',
+          },
+        },
+      }),
+    ]);
+    return { reconciled: true, alreadyReconciled: false, transferId, milestoneId: initial.id };
+  }
+
   async setTotalPayable(
     admin: AccessTokenPayload,
     orderId: number,

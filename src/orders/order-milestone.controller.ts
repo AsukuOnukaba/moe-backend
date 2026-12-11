@@ -28,6 +28,20 @@ export class OrderMilestoneController {
   }
 
   @UseGuards(JwtAuthGuard, AdminRoleGuard)
+  @Post('admin/orders/:id/artisan-payout/milestones/reconcile-initial')
+  reconcileInitial(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() body: { transferId: number },
+  ) {
+    return this.milestones.reconcileInitialTransfer(
+      req.user as AccessTokenPayload,
+      Number(id),
+      Number(body.transferId),
+    );
+  }
+
+  @UseGuards(JwtAuthGuard, AdminRoleGuard)
   @Post('admin/orders/:id/artisan-payout/total-payable')
   setTotal(
     @Req() req: Request,

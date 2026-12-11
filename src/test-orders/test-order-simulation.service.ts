@@ -339,6 +339,13 @@ export class TestOrderSimulationService {
         code: 'RESOURCE_NOT_FOUND',
       });
     }
+    const providerId = order.providerId;
+    if (providerId == null || !Number.isInteger(providerId) || providerId <= 0) {
+      throw new BadRequestException({
+        message: 'Test order has no valid assigned artisan',
+        code: 'VALIDATION_ERROR',
+      });
+    }
     if (!order.productionStartedAt || order.status !== 'in_progress') {
       throw new BadRequestException({
         message: 'Test order must be in active production',
@@ -360,7 +367,7 @@ export class TestOrderSimulationService {
       data: {
         orderId,
         version,
-        artisanId: order.providerId,
+        artisanId: providerId,
         status: 'submitted',
         description: 'SIMULATED TEST ORDER — QC fixture, not physical evidence',
         specsConfirmed: true,

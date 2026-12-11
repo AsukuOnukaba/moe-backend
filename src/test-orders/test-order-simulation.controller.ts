@@ -76,6 +76,14 @@ export class TestOrderSimulationController {
     );
   }
 
+  @Post(':id/quality/submit')
+  submitSimulatedQuality(@Req() req: Request, @Param('id') id: string) {
+    return this.simulation.submitSimulatedQuality(
+      req.user as AccessTokenPayload,
+      Number(id),
+    );
+  }
+
   @Post(':id/time-scenario')
   timeScenario(
     @Req() req: Request,

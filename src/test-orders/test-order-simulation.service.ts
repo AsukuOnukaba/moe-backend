@@ -323,6 +323,67 @@ export class TestOrderSimulationService {
     });
   }
 
+  /**
+   * Create clearly labelled QC evidence for an isolated simulator order.
+   * Real orders continue to require an uploaded final-product photo through
+   * OrderQualityService.submitForReview().
+   */
+  async submitSimulatedQuality(admin: AccessTokenPayload, orderId: number) {
+    this.assertAllowed(admin.sub);
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, isTestOrder: true },
+    });
+    if (!order) {
+      throw new NotFoundException({
+        message: 'Test order not found',
+        code: 'RESOURCE_NOT_FOUND',
+      });
+    }
+    if (!order.productionStartedAt || order.status !== 'in_progress') {
+      throw new BadRequestException({
+        message: 'Test order must be in active production',
+        code: 'VALIDATION_ERROR',
+      });
+    }
+    if (['submitted', 'approved'].includes(order.qualityReviewStatus ?? '')) {
+      throw new BadRequestException({
+        message: `Cannot submit while quality status is "${order.qualityReviewStatus}"`,
+        code: 'CONFLICT',
+      });
+    }
+    const last = await this.prisma.orderQualitySubmission.findFirst({
+      where: { orderId },
+      orderBy: { version: 'desc' },
+    });
+    const version = (last?.version ?? 0) + 1;
+    const submission = await this.prisma.orderQualitySubmission.create({
+      data: {
+        orderId,
+        version,
+        artisanId: order.providerId,
+        status: 'submitted',
+        description: 'SIMULATED TEST ORDER — QC fixture, not physical evidence',
+        specsConfirmed: true,
+        evidence: {
+          create: {
+            attachmentPublicId: `test-simulation/qc/${orderId}/${version}`,
+            attachmentResourceType: 'raw',
+            attachmentName: 'SIMULATED-QC-EVIDENCE.txt',
+            attachmentMimeType: 'text/plain',
+            attachmentBytes: 0,
+            attachmentKind: 'document',
+          },
+        },
+      },
+      include: { evidence: true },
+    });
+    await this.prisma.order.update({
+      where: { id: orderId },
+      data: { qualityReviewStatus: 'submitted', qualitySubmittedAt: new Date() },
+    });
+    return { ...submission, label: 'SIMULATED QC FIXTURE' };
+  }
+
   async setTimeScenario(
     admin: AccessTokenPayload,
     orderId: number,

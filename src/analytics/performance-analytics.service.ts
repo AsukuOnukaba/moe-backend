@@ -78,7 +78,7 @@ export class PerformanceAnalyticsService {
   async adminProducts(q: PerformanceQuery) {
     const page = Math.max(1, Number(q.page ?? 1)); const pageSize = Math.min(100, Math.max(1, Number(q.pageSize ?? 20))); const where = this.productWhere(q);
     const select = { id: true, name: true, category: true, status: true, createdAt: true, updatedAt: true, providerId: true, stockCount: true, reviewSchedule: true, imageUrl: true, provider: { select: { name: true } } } as const;
-    const [allRows, total] = await Promise.all([this.prisma.product.findMany({ where, orderBy: { updatedAt: q.dir === 'asc' ? 'asc' : 'desc', id: 'asc' }, select }), this.prisma.product.count({ where })]);
+    const [allRows, total] = await Promise.all([this.prisma.product.findMany({ where, orderBy: [{ updatedAt: q.dir === 'asc' ? 'asc' : 'desc' }, { id: 'asc' }], select }), this.prisma.product.count({ where })]);
     const { summary, metrics } = await this.productSummary(allRows, q); summary.totalProducts = total; const allData = allRows.map(r => ({ ...r, artisanName: r.provider?.name ?? null, provider: undefined, lastReviewAt: r.reviewSchedule?.lastReviewedAt ?? null, nextReviewAt: r.reviewSchedule?.nextReviewAt ?? null, availability: r.stockCount == null ? null : r.stockCount > 0 ? 'available' : 'out_of_stock', ...metrics.get(r.id) }));
     if (q.sort) { const direction = q.dir === 'asc' ? 1 : -1; allData.sort((a: any, b: any) => { const av = a[q.sort!]; const bv = b[q.sort!]; if (av == null && bv == null) return 0; if (av == null) return 1; if (bv == null) return -1; return (av < bv ? -1 : av > bv ? 1 : 0) * direction; }); }
     const data = allData.slice((page - 1) * pageSize, page * pageSize);

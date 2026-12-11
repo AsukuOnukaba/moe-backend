@@ -80,9 +80,19 @@ export class EventsService {
         }),
       ]);
 
+    const rows = [...last24h, ...last7d];
+    const productIds = rows.filter((r) => r.entityType === 'product').map((r) => Number(r.entityId)).filter(Number.isFinite);
+    const artisanIds = rows.filter((r) => r.entityType === 'artisan').map((r) => Number(r.entityId)).filter(Number.isFinite);
+    const [products, artisans] = await Promise.all([
+      productIds.length ? this.prisma.product.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true } }) : [],
+      artisanIds.length ? this.prisma.user.findMany({ where: { id: { in: artisanIds } }, select: { id: true, name: true, artisanProfile: { select: { brandName: true, businessName: true } } } }) : [],
+    ]);
+    const productNames = new Map<string, string>(products.map((p) => [String(p.id), p.name] as [string, string]));
+    const artisanNames = new Map<string, string>(artisans.map((a) => [String(a.id), a.artisanProfile?.brandName || a.artisanProfile?.businessName || a.name] as [string, string]));
+    const enrich = (r: typeof last24h[number]) => ({ ...r, ...(r.entityType === 'product' ? { entityName: productNames.get(String(r.entityId)) ?? null } : {}), ...(r.entityType === 'artisan' ? { entityName: artisanNames.get(String(r.entityId)) ?? null } : {}) });
     return {
-      last24h,
-      last7d,
+      last24h: last24h.map(enrich),
+      last7d: last7d.map(enrich),
       totals: { last24h: total24h, last7d: total7d },
       byEventType: { last24h: byType24h, last7d: byType7d },
       trackedEventTypes: [

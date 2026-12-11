@@ -29,6 +29,46 @@ function asArrayFromComma(value: string | string[] | null | undefined): string[]
   return toStringList(value);
 }
 
+const comparableProductValue = (value: unknown): unknown => {
+  if (value === undefined || value === null || value === '') return null;
+  if (Array.isArray(value)) return value.map(comparableProductValue);
+  if (typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => !['id', 'productId', 'createdAt', 'updatedAt', 'position'].includes(key))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, item]) => [key, comparableProductValue(item)]),
+    );
+  }
+  return value;
+};
+
+const comparableImageValue = (value: unknown): unknown => {
+  if (!Array.isArray(value)) return comparableProductValue(value);
+  return value.map((item) => {
+    const source = typeof item === 'string' ? item : (item as { url?: string } | null)?.url;
+    if (!source) return comparableProductValue(item);
+    try {
+      const url = new URL(source);
+      let path = url.pathname.replace(/\/+$/, '').toLowerCase();
+      const upload = path.indexOf('/upload/');
+      if (upload >= 0) {
+        const parts = path.slice(upload + '/upload/'.length).split('/');
+        if (parts[0] && /^v\d+$/.test(parts[0])) parts.shift();
+        if (parts[0] && !parts[0].includes('.') && (parts[0].includes('_') || /^(c[filrt]|w_|h_|q_|f_)/.test(parts[0]))) parts.shift();
+        path = parts.join('/');
+      }
+      return path;
+    } catch {
+      return source.trim().toLowerCase().split(/[?#]/, 1)[0].replace(/\/+$/, '');
+    }
+  }).sort();
+};
+
+export const productValuesEqual = (left: unknown, right: unknown, images = false) =>
+  JSON.stringify(images ? comparableImageValue(left) : comparableProductValue(left)) ===
+  JSON.stringify(images ? comparableImageValue(right) : comparableProductValue(right));
+
 @Injectable()
 export class ArtisansService {
   constructor(
@@ -404,9 +444,8 @@ export class ArtisansService {
       dto.sizeProfiles !== undefined || hasStandardSizeVariation,
     );
 
-    const reviewFields = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category', 'productType', 'fulfillmentType', 'variationTypes', 'sizeProfiles'];
-    const changedFields = reviewFields.filter((field) => (dto as any)[field] !== undefined);
-    if (existing.status === 'approved' && changedFields.length > 0) {
+    const reviewFields = ['name', 'description', 'price', 'priceMin', 'priceMax', 'originalPrice', 'images', 'category', 'productType', 'fulfillmentType', 'designedFor', 'materials', 'tags', 'stockCount', 'estimatedDelivery', 'estimatedDeliveryDays', 'variationTypes', 'sizeProfiles'];
+    if (existing.status === 'approved' && reviewFields.some((field) => (dto as any)[field] !== undefined)) {
       const current = await this.prisma.product.findUnique({
         where: { id: productId },
         include: { variationTypes: { include: { options: true } }, sizeProfiles: { include: { sizes: true, fitChoices: true } } },
@@ -435,6 +474,31 @@ export class ArtisansService {
         variationTypes: dto.variationTypes ?? current.variationTypes,
         sizeProfiles: dto.sizeProfiles ?? current.sizeProfiles,
       };
+      const currentValues: Record<string, unknown> = {
+        name: current.name,
+        description: current.description,
+        price: current.price,
+        priceMin: current.price,
+        priceMax: current.originalPrice,
+        originalPrice: current.originalPrice,
+        images: current.images,
+        category: current.category,
+        productType: current.productType,
+        fulfillmentType: current.fulfillmentType,
+        designedFor: current.designedFor,
+        materials: current.materials,
+        tags: current.tags,
+        stockCount: current.stockCount,
+        estimatedDelivery: current.estimatedDelivery,
+        estimatedDeliveryDays: current.estimatedDeliveryDays,
+        variationTypes: current.variationTypes,
+        sizeProfiles: current.sizeProfiles,
+      };
+      const changedFields = reviewFields.filter((field) => {
+        if ((dto as any)[field] === undefined) return false;
+        return !productValuesEqual(currentValues[field], (proposedData as any)[field], field === 'images');
+      });
+      if (changedFields.length === 0) return { ...productToDto(existing), revisionStatus: null, changedFields: [] };
       try {
         await this.prisma.productRevision.create({ data: { productId, artisanId: userId, baseVersion: current.version, proposedData: proposedData as any, changedFields } });
       } catch (error) {

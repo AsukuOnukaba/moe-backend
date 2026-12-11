@@ -61,7 +61,20 @@ export class PerformanceAnalyticsService {
 
   private productWhere(q: PerformanceQuery) {
     const where: any = { ...activeProductWhere, ...(q.artisanId ? { providerId: q.artisanId } : {}), ...(q.category ? { category: q.category } : {}), ...(q.status ? { status: q.status } : {}) };
-    if (q.q?.trim()) where.OR = [{ name: { contains: q.q.trim(), mode: 'insensitive' } }, { description: { contains: q.q.trim(), mode: 'insensitive' } }];
+    if (q.q?.trim()) {
+      const term = { contains: q.q.trim(), mode: 'insensitive' };
+      // Product Performance is a product report: artisan matches must return
+      // that artisan's products, rather than a separate artisan result set.
+      where.OR = [
+        { name: term },
+        { description: term },
+        { provider: { name: term } },
+        { provider: { artisanProfile: { is: { brandName: term } } } },
+        { provider: { artisanProfile: { is: { businessName: term } } } },
+        { artisan: { is: { brandName: term } } },
+        { artisan: { is: { businessName: term } } },
+      ];
+    }
     return where;
   }
 

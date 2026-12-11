@@ -28,4 +28,23 @@ describe('PerformanceAnalyticsService contracts', () => {
     expect(productFindMany.mock.calls[1][0].orderBy).toEqual([{ updatedAt: 'asc' }, { id: 'asc' }]);
     expect(Array.isArray(productFindMany.mock.calls[0][0].orderBy)).toBe(true);
   });
+
+  it('searches product and associated artisan fields server-side', async () => {
+    const productFindMany = jest.fn().mockResolvedValue([]);
+    const prisma = {
+      product: { findMany: productFindMany, count: jest.fn().mockResolvedValue(0) },
+    } as any;
+    const service = new PerformanceAnalyticsService(prisma);
+
+    await service.adminProducts({ q: 'Leather Lab', page: 1, pageSize: 20 });
+
+    const where = productFindMany.mock.calls[0][0].where;
+    expect(where.OR).toEqual(expect.arrayContaining([
+      { name: { contains: 'Leather Lab', mode: 'insensitive' } },
+      { description: { contains: 'Leather Lab', mode: 'insensitive' } },
+      { provider: { name: { contains: 'Leather Lab', mode: 'insensitive' } } },
+      { provider: { artisanProfile: { is: { brandName: { contains: 'Leather Lab', mode: 'insensitive' } } } } },
+      { provider: { artisanProfile: { is: { businessName: { contains: 'Leather Lab', mode: 'insensitive' } } } } },
+    ]));
+  });
 });

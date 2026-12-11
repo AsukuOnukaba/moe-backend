@@ -19,4 +19,8 @@ export class ListAdminDisputesQueryDto {
   @IsOptional()
   @IsIn([...DISPUTE_STATUSES])
   status?: (typeof DISPUTE_STATUSES)[number];
+
+  @IsOptional()
+  @IsString()
+  q?: string;
 }

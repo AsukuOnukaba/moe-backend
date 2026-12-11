@@ -45,12 +45,14 @@ export class AdminCustomOrdersController {
     @Query('pageSize') pageSize?: string,
     @Query('status') status?: string,
     @Query('artisanId') artisanId?: string,
+    @Query('q') q?: string,
   ) {
     return this.customOrders.listAdmin({
       page: page ? Number(page) : 1,
       pageSize: pageSize ? Number(pageSize) : 20,
       status: status?.trim() || undefined,
       artisanId: artisanId ? Number(artisanId) : undefined,
+      q: q?.trim() || undefined,
     });
   }
 

@@ -92,6 +92,7 @@ export class DisputesService {
     page?: string;
     pageSize?: string;
     status?: string;
+    q?: string;
   }) {
     const page = Math.max(
       1,
@@ -111,7 +112,16 @@ export class DisputesService {
         ? query.status
         : undefined;
 
-    const where = status ? { status } : {};
+    const needle = query?.q?.trim();
+    const numericNeedle = needle && /^\d+$/.test(needle) ? Number(needle) : undefined;
+    const where: any = status ? { status } : {};
+    if (needle) {
+      where.OR = [
+        { description: { contains: needle, mode: 'insensitive' } },
+        { issueType: { contains: needle, mode: 'insensitive' } },
+        ...(numericNeedle !== undefined ? [{ orderId: numericNeedle }, { customerId: numericNeedle }] : []),
+      ];
+    }
 
     const [totalItems, rows] = await Promise.all([
       this.prisma.dispute.count({ where }),

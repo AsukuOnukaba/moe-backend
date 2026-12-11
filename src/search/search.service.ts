@@ -57,6 +57,7 @@ function productRelevance(p: any, q: string): number {
   if (n.includes(q)) return 600;
   if (kwTerms.some((t: string) => t === q)) return 500;
   if (kwTerms.some((t: string) => t.includes(q))) return 420;
+  if ((p.productType ?? '').toLowerCase().includes(q)) return 380;
   if (cat === q || cat.includes(q)) return 350;
   if (tags.includes(q) || styleTags.includes(q)) return 250;
   if (materials.includes(q)) return 200;
@@ -140,10 +141,12 @@ export class SearchService {
               ...(hiddenProviders ? { providerId: hiddenProviders } : {}),
               OR: [
                 { name: { contains: qLower, mode: 'insensitive' } },
+                { productType: { contains: qLower, mode: 'insensitive' } },
                 { description: { contains: qLower, mode: 'insensitive' } },
                 { materials: { contains: qLower, mode: 'insensitive' } },
                 { tags: { contains: qLower, mode: 'insensitive' } },
                 { category: { contains: qLower, mode: 'insensitive' } },
+                { sizeProfiles: { some: { productType: { contains: qLower, mode: 'insensitive' } } } },
                 {
                   keywords: {
                     some: {

@@ -547,15 +547,24 @@ export class CustomOrdersService {
     pageSize?: number;
     status?: string;
     artisanId?: number;
+    q?: string;
   }) {
     const page = Math.max(1, Number(query?.page ?? 1));
     const pageSize = Math.min(Math.max(Number(query?.pageSize ?? 20), 1), 100);
-    const where: {
-      status?: string;
-      artisanId?: number;
-    } = {};
+    const where: any = {};
     if (query?.status) where.status = query.status;
     if (query?.artisanId) where.artisanId = query.artisanId;
+    if (query?.q?.trim()) {
+      const needle = query.q.trim();
+      const numericNeedle = /^\d+$/.test(needle) ? Number(needle) : undefined;
+      where.OR = [
+        { description: { contains: needle, mode: 'insensitive' } },
+        { artisan: { brandName: { contains: needle, mode: 'insensitive' } } },
+        { artisan: { businessName: { contains: needle, mode: 'insensitive' } } },
+        { customer: { name: { contains: needle, mode: 'insensitive' } } },
+        ...(numericNeedle !== undefined ? [{ artisanId: numericNeedle }, { customerId: numericNeedle }] : []),
+      ];
+    }
 
     const [total, rows] = await Promise.all([
       this.prisma.customOrder.count({ where }),

@@ -3,7 +3,7 @@ import { ArtisanPayoutService } from './artisan-payout.service';
 const actor = (id: number) => ({ sub: id, email: `${id}@test.local`, role: 'admin' as const });
 
 describe('Finance stage claims', () => {
-  function setup() {
+  function setup(mainAdminIds = '') {
     const payout: any = {
       id: 10,
       orderId: 1,
@@ -35,7 +35,7 @@ describe('Finance stage claims', () => {
       orderArtisanPayoutEvent: { create: jest.fn().mockResolvedValue({}) },
     };
     const capabilities = { assertCapability: jest.fn().mockResolvedValue(undefined), listCapabilities: jest.fn().mockResolvedValue(['payout_amount_approve']) };
-    const config = { get: jest.fn().mockReturnValue('') };
+    const config = { get: jest.fn().mockImplementation((key: string) => key === 'MAIN_ADMIN_USER_IDS' ? mainAdminIds : '') };
     return { service: new ArtisanPayoutService(prisma, {} as any, capabilities as any, config as any), prisma, capabilities };
   }
 
@@ -64,8 +64,16 @@ describe('Finance stage claims', () => {
     expect(capabilities.assertCapability).not.toHaveBeenCalled();
   });
 
+  it('lets an ID configured as Main Admin view every queue with no Finance capabilities', async () => {
+    const { service, capabilities } = setup('9');
+    capabilities.listCapabilities.mockResolvedValue([]);
+    const queues = await service.listFinanceQueues(actor(9));
+    expect(queues).toEqual(expect.objectContaining({ funding: expect.any(Array), transfer: expect.any(Array), verification: expect.any(Array) }));
+  });
+
   it('keeps payout actions capability-protected for a Finance manager', async () => {
-    const { service, capabilities } = setup();
+    const { service, capabilities } = setup('9');
+    capabilities.listCapabilities.mockResolvedValue([]);
     capabilities.assertCapability.mockRejectedValueOnce(new Error('denied'));
     await expect(service.claimFinanceStage(actor(9), 1, 'funding')).rejects.toThrow('denied');
     expect(capabilities.assertCapability).toHaveBeenCalledWith(9, 'payout_amount_approve');

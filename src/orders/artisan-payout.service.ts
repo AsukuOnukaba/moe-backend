@@ -80,16 +80,25 @@ export class ArtisanPayoutService {
   }
 
   private async assertFinanceManager(actorId: number) {
-    const configured = new Set((this.config.get<string>('MAIN_ADMIN_USER_IDS') ?? '').split(',').map((v) => Number(v.trim())).filter((v) => Number.isFinite(v) && v > 0));
+    const configured = this.configuredMainAdminIds();
     const user = await this.prisma.user.findUnique({ where: { id: actorId }, select: { adminCapabilities: true } });
     if (!configured.has(actorId) && !(user?.adminCapabilities ?? []).includes('finance_staff_manage')) {
       throw new ForbiddenException({ message: 'Main Admin authorization is required to release Finance claims', code: 'FINANCE_STAFF_MANAGE_REQUIRED' });
     }
   }
 
+  private configuredMainAdminIds(): Set<number> {
+    return new Set(
+      (this.config.get<string>('MAIN_ADMIN_USER_IDS') ?? '')
+        .split(',')
+        .map((v) => Number(v.trim()))
+        .filter((v) => Number.isFinite(v) && v > 0),
+    );
+  }
+
   async listFinanceQueues(actor: AccessTokenPayload) {
     const actorCapabilities = await this.capabilities.listCapabilities(actor.sub);
-    const canViewAllQueues = actorCapabilities.includes(FINANCE_QUEUE_VIEW_CAPABILITY) || actorCapabilities.includes('finance_staff_manage');
+    const canViewAllQueues = this.configuredMainAdminIds().has(actor.sub) || actorCapabilities.includes(FINANCE_QUEUE_VIEW_CAPABILITY) || actorCapabilities.includes('finance_staff_manage');
     const allowedStages = canViewAllQueues
       ? (['funding', 'transfer', 'verification'] as FinanceStage[])
       : (['funding', 'transfer', 'verification'] as FinanceStage[]).filter((stage) => actorCapabilities.includes(this.stageCapability(stage)));

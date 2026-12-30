@@ -20,4 +20,6 @@ Follow `../PRODUCT_CHARTER.md` for product scope, boundaries and ownership decis
 - Update affected documentation and distinguish implemented, locally validated, deployed, hosted-verified and accepted states.
 - Never deploy, migrate production, edit production data, alter payment settings or change sensitive accounts without separate explicit authorization.
 
+Apply the approved Level 1–3 classification in `../ENGINEERING_GOVERNANCE.md`: assess cumulative impact (do not split high-risk work to evade review); stop Level 2 work when missing documentation prevents reliable impact assessment; stop Level 3 work until required specifications, approvals and recovery evidence exist.
+
 The workspace-relative documentation path is `../docs/`; standalone backend checkouts must either provide the same docs or report that limitation before proceeding.
